@@ -1,0 +1,107 @@
+package com.alnoor.downloader;
+
+import android.content.Context;
+
+import com.yausername.ffmpeg.FFmpeg;
+import com.yausername.youtubedl_android.YoutubeDL;
+import com.yausername.youtubedl_android.YoutubeDLRequest;
+
+import java.io.File;
+import java.io.IOException;
+
+import kotlin.Unit;
+import kotlin.jvm.functions.Function3;
+
+/** The yt-dlp engine, used for web pages such as YouTube. GPL-3.0. */
+final class YtDl {
+    private static boolean ready;
+
+    static synchronized void init(Context c) throws Exception {
+        if (ready) return;
+        YoutubeDL.getInstance().init(c.getApplicationContext());
+        FFmpeg.getInstance().init(c.getApplicationContext());
+        ready = true;
+    }
+
+    /** Sites change often, so the engine has to be refreshed now and then. */
+    static synchronized void update(Context c) throws Exception {
+        init(c);
+        YoutubeDL.getInstance().updateYoutubeDL(c.getApplicationContext(), YoutubeDL.UpdateChannel._STABLE);
+        Task.prefs(c).edit().putLong("updated", System.currentTimeMillis()).apply();
+    }
+
+    /** Returns the finished file, or null when paused or cancelled. */
+    static File download(Context c, final Task t, final Engine.Control control, File work) throws Exception {
+        init(c);
+        if (System.currentTimeMillis() - Task.prefs(c).getLong("updated", 0) > 3 * 86400000L) {
+            t.note = "Updating engine...";
+            try {
+                update(c);
+            } catch (Exception ignored) {
+                // Offline or rate limited: carry on with the installed version.
+            }
+        }
+        if (control.stop) return null;
+        File out = new File(work, "yt");
+        out.mkdirs();
+        YoutubeDLRequest r = new YoutubeDLRequest(t.url);
+        r.addOption("--no-playlist");
+        r.addOption("--no-mtime");
+        r.addOption("-o", out.getPath() + "/%(title).60B.%(ext)s");
+        r.addOption("-N", String.valueOf(Task.prefs(c).getInt("threads", 8)));
+        String proxy = Task.prefs(c).getString("proxy", "");
+        if (proxy.length() > 0) r.addOption("--proxy", "http://" + proxy);
+        if (t.audioOnly) {
+            r.addOption("-f", "ba/b");
+            r.addOption("-x");
+            r.addOption("--audio-format", "mp3");
+        } else {
+            String h = t.height > 0 ? "[height<=" + t.height + "]" : "";
+            r.addOption("-f", "bv*" + h + "[vcodec^=avc1]+ba[ext=m4a]/b" + h + "[ext=mp4]/bv*" + h + "+ba/b" + h + "/b");
+            r.addOption("--merge-output-format", "mp4");
+        }
+        final String id = "task" + t.id;
+        final boolean[] finished = {false};
+        // Pause and cancel work by ending the yt-dlp process; .part files let it resume.
+        Thread watcher = new Thread() {
+            @Override
+            public void run() {
+                while (!finished[0]) {
+                    if (control.stop) YoutubeDL.getInstance().destroyProcessById(id);
+                    try {
+                        Thread.sleep(300);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
+        };
+        watcher.start();
+        t.note = "Getting video information...";
+        try {
+            YoutubeDL.getInstance().execute(r, id, new Function3<Float, Long, String, Unit>() {
+                public Unit invoke(Float progress, Long eta, String line) {
+                    if (progress >= 0) t.percent = progress.intValue();
+                    t.note = line.replace("[download]", "").trim();
+                    return Unit.INSTANCE;
+                }
+            });
+        } catch (Exception e) {
+            if (control.stop) return null;
+            String message = String.valueOf(e.getMessage());
+            int at = message.lastIndexOf("ERROR:");
+            if (at >= 0) message = message.substring(at + 6).trim();
+            throw new IOException(message.length() > 160 ? message.substring(0, 160) : message);
+        } finally {
+            finished[0] = true;
+        }
+        if (control.stop) return null;
+        File best = null;
+        File[] files = out.listFiles();
+        if (files != null) for (File f : files) {
+            if (!f.getName().endsWith(".part") && (best == null || f.length() > best.length())) best = f;
+        }
+        if (best == null) throw new IOException("No file was downloaded");
+        return best;
+    }
+}
