@@ -25,7 +25,7 @@ final class Task {
     volatile int state, percent;
     volatile String speed = "", amount = "";
     volatile Control control;       // only while queued or running
-    volatile boolean cancelled;
+    volatile boolean cancelled, again;   // again: resume once the old run has stopped
 
     private static List<Task> all;
     private static long lastId;

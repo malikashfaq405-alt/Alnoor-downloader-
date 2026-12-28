@@ -35,7 +35,11 @@ public class DownloadService extends Service {
     }
 
     static void start(Context c, Task t) {
-        if (t.control != null) return;          // still running or still stopping
+        if (t.control != null) {                // still running or still stopping
+            if (t.control.stop) t.again = true;
+            return;
+        }
+        t.again = false;
         t.control = new Task.Control();
         t.state = Task.QUEUED;
         t.error = "";
@@ -49,6 +53,7 @@ public class DownloadService extends Service {
     }
 
     static void pause(Task t) {
+        t.again = false;
         Task.Control control = t.control;
         if (control != null) control.stop = true;
     }
@@ -124,13 +129,13 @@ public class DownloadService extends Service {
                 t.speed = "";
                 if (t.control == control) t.control = null;
                 Task.save(DownloadService.this);
-                finished(message, (int) (t.id % 100000) + 10);
+                finished(t, message, (int) (t.id % 100000) + 10);
             }
         }.start();
         return START_NOT_STICKY;
     }
 
-    private void finished(final String message, final int noteId) {
+    private void finished(final Task t, final String message, final int noteId) {
         new android.os.Handler(getMainLooper()).post(new Runnable() {
             public void run() {
                 NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -140,6 +145,14 @@ public class DownloadService extends Service {
                     if (lock != null && lock.isHeld()) lock.release();
                     stopForeground(true);
                     stopSelf();
+                }
+                if (t.again && !t.cancelled && t.state != Task.DONE) {
+                    try {
+                        start(DownloadService.this, t);
+                    } catch (IllegalStateException e) {
+                        t.control = null;       // app is in the background: stays paused
+                        t.state = Task.PAUSED;
+                    }
                 }
             }
         });

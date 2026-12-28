@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private FrameLayout content;
     private LinearLayout nav, downloadList;
     private TextView downloadCount;
+    private FrameLayout toggleSlot;
     private EditText input;
     private int screen = HOME, request, limit = PAGE, filter;   // filter: 0 all, 1 video, 2 audio
     private String query = "", message = "", nextPage;
@@ -69,7 +70,10 @@ public class MainActivity extends Activity {
 
     private final Runnable refresh = new Runnable() {
         public void run() {
-            if (screen == DOWNLOADS && !touching) fillDownloads(false);
+            if (!touching) {
+                if (screen == DOWNLOADS) fillDownloads(false);
+                else if (screen == PLAY) library.tick(false);
+            }
             handler.postDelayed(this, 1000);
         }
     };
@@ -203,6 +207,7 @@ public class MainActivity extends Activity {
             item.addView(name, new LinearLayout.LayoutParams(-1, -2));
             Ui.click(item, new Runnable() {
                 public void run() {
+                    library.close();
                     show(targets[index]);
                 }
             });
@@ -826,21 +831,8 @@ public class MainActivity extends Activity {
         LinearLayout batch = Ui.row(this);
         batch.setBackgroundColor(Ui.WHITE);
         batch.setPadding(dp(12), dp(4), dp(12), dp(10));
-        batch.addView(Ui.button(this, "\u23F8 Pause All", false, new Runnable() {
-            public void run() {
-                for (Task t : Task.snapshot(MainActivity.this)) DownloadService.pause(t);
-            }
-        }), new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-        p.leftMargin = dp(8);
-        batch.addView(Ui.button(this, "\u25B6 Resume All", false, new Runnable() {
-            public void run() {
-                List<Task> all = Task.snapshot(MainActivity.this);
-                Collections.reverse(all);       // oldest first
-                for (Task t : all) if (t.state == Task.PAUSED) DownloadService.start(MainActivity.this, t);
-                fillDownloads(true);
-            }
-        }), p);
+        toggleSlot = new FrameLayout(this);
+        batch.addView(toggleSlot, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, -2, 1);
         p2.leftMargin = dp(8);
         batch.addView(Ui.button(this, "\uD83D\uDDD1 Delete All", false, new Runnable() {
@@ -864,15 +856,53 @@ public class MainActivity extends Activity {
         return page;
     }
 
+    /** True while something is downloading or waiting its turn. */
+    private boolean anyActive() {
+        for (Task t : Task.snapshot(this)) {
+            if (t.again || (t.control != null && !t.control.stop)) return true;
+        }
+        return false;
+    }
+
+    TextView pauseButton() {
+        final boolean active = anyActive();
+        return Ui.button(this, active ? "\u23F8 Pause All" : "\u25B6 Resume All", !active, new Runnable() {
+            public void run() {
+                List<Task> all = Task.snapshot(MainActivity.this);
+                Collections.reverse(all);       // oldest first
+                for (Task t : all) {
+                    if (active) DownloadService.pause(t);
+                    else if (t.state != Task.DONE && t.state != Task.FAILED) {
+                        DownloadService.start(MainActivity.this, t);
+                    }
+                }
+                refreshTasks();
+            }
+        });
+    }
+
+    void refreshTasks() {
+        if (screen == DOWNLOADS) fillDownloads(true);
+        else if (screen == PLAY) library.tick(true);
+    }
+
+    /** Changes whenever a card would look different. */
+    String taskState() {
+        StringBuilder now = new StringBuilder().append(anyActive());
+        for (Task t : Task.snapshot(this)) {
+            now.append(t.id).append(t.state).append(t.percent).append(t.speed).append(t.control != null);
+        }
+        return now.toString();
+    }
+
     private void fillDownloads(boolean force) {
         if (downloadList == null) return;
         List<Task> all = Task.snapshot(this);
-        StringBuilder now = new StringBuilder().append(Ui.online(this)).append(showCompleted);
-        for (Task t : all) {
-            now.append(t.id).append(t.state).append(t.percent).append(t.speed).append(t.control != null);
-        }
-        if (!force && now.toString().equals(signature)) return;     // nothing changed
-        signature = now.toString();
+        String now = taskState() + Ui.online(this) + showCompleted;
+        if (!force && now.equals(signature)) return;     // nothing changed
+        signature = now;
+        toggleSlot.removeAllViews();
+        toggleSlot.addView(pauseButton(), new FrameLayout.LayoutParams(-1, -2));
         downloadList.removeAllViews();
         List<Task> open = new ArrayList<Task>(), done = new ArrayList<Task>();
         for (Task t : all) (t.state == Task.DONE ? done : open).add(t);
@@ -916,7 +946,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private View taskCard(final Task t) {
+    View taskCard(final Task t) {
         LinearLayout card = card();
         ImageView picture = new ImageView(this);
         Ui.picture(this, t.image.length() > 0 ? t.image
@@ -976,7 +1006,7 @@ public class MainActivity extends Activity {
             Ui.click(card, new Runnable() {
                 public void run() {
                     DownloadService.start(MainActivity.this, t);
-                    fillDownloads(true);
+                    refreshTasks();
                 }
             });
         } else info.addView(Ui.label(this, status, 11, Ui.GREY, false));
@@ -997,7 +1027,7 @@ public class MainActivity extends Activity {
                 public void run() {
                     if (active) DownloadService.pause(t);
                     else DownloadService.start(MainActivity.this, t);
-                    fillDownloads(true);
+                    refreshTasks();
                 }
             });
             card.addView(toggle);
@@ -1015,7 +1045,7 @@ public class MainActivity extends Activity {
                 t.state == Task.DONE ? "The file stays on your phone." : t.title, new Runnable() {
                     public void run() {
                         drop(t);
-                        fillDownloads(true);
+                        refreshTasks();
                     }
                 });
     }
@@ -1125,9 +1155,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 3.3", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 3.4", new Runnable() {
             public void run() {
-                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.3")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.4")
                         .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
                                 + "warranty.\n\nDRM-protected content is not supported. Download only content "
                                 + "you have the right to save.")
