@@ -7,7 +7,9 @@ import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Collections;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,8 +55,37 @@ final class YtDl {
         }.start();
     }
 
+    /**
+     * The library switches yt-dlp's cache off unless a folder is named. With it, the site's player
+     * code is downloaded and worked out once instead of before every single download.
+     */
+    private static void cache(Context c, YoutubeDLRequest r) {
+        r.addOption("--cache-dir", new File(c.getCacheDir(), "yt-dlp").getPath());
+    }
+
+    private static File kept(Context c, String url) {
+        return new File(new File(c.getCacheDir(), "info"), Integer.toHexString(url.hashCode()) + ".json");
+    }
+
+    /** What the quality menu has already looked up does not need looking up again. */
+    private static void keep(Context c, String url, String json) {
+        File file = kept(c, url);
+        file.getParentFile().mkdirs();
+        try {
+            FileOutputStream out = new FileOutputStream(file);
+            try {
+                out.write(json.getBytes("UTF-8"));
+            } finally {
+                out.close();
+            }
+        } catch (IOException ignored) {
+            file.delete();
+        }
+    }
+
     private static String run(Context c, YoutubeDLRequest r) throws Exception {
         init(c);
+        cache(c, r);
         try {
             return YoutubeDL.getInstance().execute(r, "info" + Task.newId(), null).getOut();
         } catch (Exception e) {
@@ -77,7 +108,9 @@ final class YtDl {
         if (from != null) headers(r, from.referer, from.agent, from.cookie);
         r.addOption("-J");
         r.addOption("--no-playlist");
-        return run(c, r);
+        String json = run(c, r);
+        if (from == null) keep(c, url, json);
+        return json;
     }
 
     /** Some sites only serve their video to the browser that is showing the page. */
@@ -94,13 +127,11 @@ final class YtDl {
         return message.length() > 160 ? message.substring(0, 160) : message;
     }
 
-    /** Returns the finished file, or null when paused or cancelled. Partial files allow resume. */
-    static File download(Context c, final Task t, final Task.Control control, File work) throws Exception {
-        init(c);
-        if (control.stop) return null;
-        File out = new File(work, "yt");
-        out.mkdirs();
-        YoutubeDLRequest r = new YoutubeDLRequest(t.url);
+    private static YoutubeDLRequest request(Context c, Task t, File out, File saved) {
+        YoutubeDLRequest r = saved == null ? new YoutubeDLRequest(t.url)
+                : new YoutubeDLRequest(Collections.<String>emptyList());
+        if (saved != null) r.addOption("--load-info-json", saved.getPath());
+        cache(c, r);
         r.addOption("--no-playlist");
         r.addOption("--no-mtime");
         r.addOption("--newline");
@@ -123,6 +154,20 @@ final class YtDl {
             r.addOption("-f", "bv*+ba/b");
             r.addOption("--merge-output-format", "mp4");
         }
+        return r;
+    }
+
+    /** Returns the finished file, or null when paused or cancelled. Partial files allow resume. */
+    static File download(Context c, final Task t, final Task.Control control, File work) throws Exception {
+        init(c);
+        if (control.stop) return null;
+        File out = new File(work, "yt");
+        out.mkdirs();
+        // Video links expire, so saved details are only used while they are fresh.
+        File saved = kept(c, t.url);
+        boolean reuse = t.referer.length() == 0 && t.cookie.length() == 0
+                && System.currentTimeMillis() - saved.lastModified() < 60 * 60 * 1000L;
+        YoutubeDLRequest r = request(c, t, out, reuse ? saved : null);
         final String id = "task" + t.id;
         final boolean[] finished = {false};
         // Pause and cancel work by ending the yt-dlp process.
@@ -141,17 +186,28 @@ final class YtDl {
         };
         watcher.start();
         try {
-            YoutubeDL.getInstance().execute(r, id, new Function3<Float, Long, String, Unit>() {
-                public Unit invoke(Float progress, Long eta, String line) {
+            Function3<Float, Long, String, Unit> progress = new Function3<Float, Long, String, Unit>() {
+                public Unit invoke(Float percent, Long eta, String line) {
                     Matcher m = PROGRESS.matcher(line);
                     if (m.find()) {
                         t.percent = (int) Float.parseFloat(m.group(1));
                         t.amount = m.group(2).replace("iB", "B");
-                        if (m.group(3) != null) t.speed = m.group(3).replace("iB", "B");
+                        t.speed = m.group(3) != null ? m.group(3).replace("iB", "B") : "";
+                    } else if (line.startsWith("[download] Destination")) {
+                        t.speed = "Downloading...";
+                    } else if (line.startsWith("[")) {
+                        t.speed = "Getting video link...";
                     }
                     return Unit.INSTANCE;
                 }
-            });
+            };
+            try {
+                YoutubeDL.getInstance().execute(r, id, progress);
+            } catch (Exception e) {
+                if (!reuse || control.stop) throw e;
+                saved.delete();                 // the saved link no longer works: look it up again
+                YoutubeDL.getInstance().execute(request(c, t, out, null), id, progress);
+            }
         } catch (Exception e) {
             if (control.stop) return null;
             throw new IOException(reason(e));

@@ -7,8 +7,8 @@ android {
         applicationId 'com.alnoor.downloader'
         minSdk 29
         targetSdk 33
-        versionCode 9
-        versionName '3.4'
+        versionCode 10
+        versionName '3.5'
     }
     signingConfigs {
         debug {

@@ -66,6 +66,8 @@ public class MainActivity extends Activity {
     private int screen = HOME, request, limit = PAGE, filter;   // filter: 0 all, 1 video, 2 audio
     private String query = "", message = "", nextPage;
     private boolean selecting, loading, more, offline, showCompleted = true, touching;
+    boolean marking;                                        // choosing downloads to delete
+    private final java.util.Set<Long> marked = new java.util.HashSet<Long>();
     private String signature = "";
 
     private final Runnable refresh = new Runnable() {
@@ -132,7 +134,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (screen == RESULTS && selecting) {
+        if (marking && (screen == DOWNLOADS || screen == PLAY)) {
+            stopMarking();
+            refreshTasks();
+        } else if (screen == RESULTS && selecting) {
             selecting = false;
             chosen.clear();
             redraw();
@@ -153,6 +158,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ frame
 
     private void show(int target) {
+        stopMarking();
         screen = target;
         redraw();
     }
@@ -833,19 +839,6 @@ public class MainActivity extends Activity {
         batch.setPadding(dp(12), dp(4), dp(12), dp(10));
         toggleSlot = new FrameLayout(this);
         batch.addView(toggleSlot, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, -2, 1);
-        p2.leftMargin = dp(8);
-        batch.addView(Ui.button(this, "\uD83D\uDDD1 Delete All", false, new Runnable() {
-            public void run() {
-                confirm("Delete all downloads?", "Unfinished downloads are cancelled and the list is cleared. "
-                        + "Finished files stay on your phone.", new Runnable() {
-                    public void run() {
-                        for (Task t : Task.snapshot(MainActivity.this)) drop(t);
-                        fillDownloads(true);
-                    }
-                });
-            }
-        }), p2);
         page.addView(batch);
         ScrollView scroll = new ScrollView(this);
         downloadList = Ui.column(this);
@@ -881,6 +874,63 @@ public class MainActivity extends Activity {
         });
     }
 
+    void stopMarking() {
+        marking = false;
+        marked.clear();
+    }
+
+    private void mark(Task t) {
+        if (!marked.remove(t.id)) marked.add(t.id);
+        marking = !marked.isEmpty();
+        if (screen == PLAY) library.open();             // every item is needed while choosing
+        else refreshTasks();
+    }
+
+    /** Shown instead of the usual buttons while downloads are being chosen. */
+    View markBar() {
+        LinearLayout bar = Ui.column(this);
+        bar.setBackgroundColor(Ui.WHITE);
+        bar.setPadding(dp(12), dp(4), dp(12), dp(8));
+        TextView count = Ui.label(this, marked.size() + " selected", 15, Ui.TEXT, true);
+        count.setPadding(0, 0, 0, dp(6));
+        bar.addView(count);
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.button(this, "Select All", false, new Runnable() {
+            public void run() {
+                for (Task t : Task.snapshot(MainActivity.this)) {
+                    // the Play tab lists unfinished downloads only
+                    if (screen != PLAY || t.state != Task.DONE) marked.add(t.id);
+                }
+                refreshTasks();
+            }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(0, -2, 1);
+        middle.leftMargin = dp(8);
+        middle.rightMargin = dp(8);
+        TextView delete = Ui.button(this, "\uD83D\uDDD1 Delete (" + marked.size() + ")", true, new Runnable() {
+            public void run() {
+                confirm("Delete " + marked.size() + " selected?", "Unfinished downloads are cancelled. "
+                        + "Finished files stay on your phone.", new Runnable() {
+                    public void run() {
+                        for (Task t : Task.snapshot(MainActivity.this)) if (marked.contains(t.id)) drop(t);
+                        stopMarking();
+                        refreshTasks();
+                    }
+                });
+            }
+        });
+        delete.setBackground(Ui.shape(this, Ui.RED, 20, 0));
+        row.addView(delete, middle);
+        row.addView(Ui.button(this, "Cancel", false, new Runnable() {
+            public void run() {
+                stopMarking();
+                refreshTasks();
+            }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return bar;
+    }
+
     void refreshTasks() {
         if (screen == DOWNLOADS) fillDownloads(true);
         else if (screen == PLAY) library.tick(true);
@@ -888,7 +938,7 @@ public class MainActivity extends Activity {
 
     /** Changes whenever a card would look different. */
     String taskState() {
-        StringBuilder now = new StringBuilder().append(anyActive());
+        StringBuilder now = new StringBuilder().append(anyActive()).append(marking).append(marked);
         for (Task t : Task.snapshot(this)) {
             now.append(t.id).append(t.state).append(t.percent).append(t.speed).append(t.control != null);
         }
@@ -902,7 +952,7 @@ public class MainActivity extends Activity {
         if (!force && now.equals(signature)) return;     // nothing changed
         signature = now;
         toggleSlot.removeAllViews();
-        toggleSlot.addView(pauseButton(), new FrameLayout.LayoutParams(-1, -2));
+        toggleSlot.addView(marking ? markBar() : pauseButton(), new FrameLayout.LayoutParams(-1, -2));
         downloadList.removeAllViews();
         List<Task> open = new ArrayList<Task>(), done = new ArrayList<Task>();
         for (Task t : all) (t.state == Task.DONE ? done : open).add(t);
@@ -948,6 +998,24 @@ public class MainActivity extends Activity {
 
     View taskCard(final Task t) {
         LinearLayout card = card();
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                mark(t);
+                return true;
+            }
+        });
+        if (marking) {
+            CheckBox box = new CheckBox(this);
+            box.setChecked(marked.contains(t.id));
+            box.setClickable(false);                    // the whole card is the button
+            box.setFocusable(false);
+            card.addView(box);
+            Ui.click(card, new Runnable() {
+                public void run() {
+                    mark(t);
+                }
+            });
+        }
         ImageView picture = new ImageView(this);
         Ui.picture(this, t.image.length() > 0 ? t.image
                 : t.mime.startsWith("video") ? t.uri : "", picture);
@@ -970,12 +1038,10 @@ public class MainActivity extends Activity {
                     open(t.uri, t.mime);
                 }
             }));
-            card.setOnLongClickListener(new View.OnLongClickListener() {
-                public boolean onLongClick(View v) {
-                    cancel(t);
-                    return true;
-                }
-            });
+            if (marking) {
+                card.removeViewAt(card.getChildCount() - 1);        // no play button while choosing
+                return card;
+            }
             Ui.click(card, new Runnable() {
                 public void run() {
                     open(t.uri, t.mime);
@@ -1003,7 +1069,7 @@ public class MainActivity extends Activity {
             failed.setPadding(dp(6), dp(1), dp(6), dp(1));
             info.addView(failed, new LinearLayout.LayoutParams(-2, -2));
             info.addView(Ui.label(this, t.error, 11, Ui.RED, false));
-            Ui.click(card, new Runnable() {
+            if (!marking) Ui.click(card, new Runnable() {
                 public void run() {
                     DownloadService.start(MainActivity.this, t);
                     refreshTasks();
@@ -1013,6 +1079,7 @@ public class MainActivity extends Activity {
         info.addView(Ui.label(this, (t.amount.length() > 0 ? t.amount + " \u2022 " : "") + t.quality,
                 11, Ui.GREY, false));
 
+        if (marking) return card;
         if (t.state != Task.SAVING) {
             LinearLayout toggle = Ui.column(this);
             toggle.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1155,9 +1222,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 3.4", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 3.5", new Runnable() {
             public void run() {
-                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.4")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.5")
                         .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
                                 + "warranty.\n\nDRM-protected content is not supported. Download only content "
                                 + "you have the right to save.")

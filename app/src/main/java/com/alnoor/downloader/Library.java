@@ -45,6 +45,12 @@ final class Library {
         a = activity;
     }
 
+    /** Opens the drop-down (or refreshes it) while downloads are being chosen. */
+    void open() {
+        expanded = true;
+        tick(true);
+    }
+
     void close() {
         expanded = false;
     }
@@ -52,6 +58,7 @@ final class Library {
     boolean back() {
         if (expanded) {
             expanded = false;
+            a.stopMarking();
             tick(true);
             return true;
         }
@@ -118,6 +125,7 @@ final class Library {
                     tab = index;
                     playlist = null;
                     expanded = false;
+                    a.stopMarking();
                     a.redraw();
                 }
             });
@@ -194,7 +202,8 @@ final class Library {
                 scroller.scrollTo(0, 0);
             }
         });
-        running.addView(head);
+        if (a.marking) running.addView(a.markBar());
+        else running.addView(head);
         // Closed, only one is shown (a running one if there is one); open, all of them.
         for (Task t : open) {
             if (!expanded && t.state == Task.RUNNING) {
