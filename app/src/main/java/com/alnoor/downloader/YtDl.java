@@ -27,26 +27,34 @@ final class YtDl {
         ready = true;
     }
 
-    /** Sites change often, so the engine has to be refreshed now and then. */
-    static synchronized void update(Context c) throws Exception {
-        init(c);
-        YoutubeDL.getInstance().updateYoutubeDL(c.getApplicationContext(), YoutubeDL.UpdateChannel._STABLE);
-        Task.prefs(c).edit().putLong("updated", System.currentTimeMillis()).apply();
-    }
+    private static final Object UPDATING = new Object();
 
-    private static synchronized void updateIfOld(Context c) throws Exception {
-        init(c);
-        if (System.currentTimeMillis() - Task.prefs(c).getLong("updated", 0) > 3 * 86400000L) {
-            try {
-                update(c);
-            } catch (Exception ignored) {
-                // Offline or rate limited: carry on with the installed version.
-            }
+    /** Sites change often, so the engine has to be refreshed now and then. */
+    static void update(Context c) throws Exception {
+        synchronized (UPDATING) {       // its own lock: downloads and checks do not wait for this
+            init(c);
+            YoutubeDL.getInstance().updateYoutubeDL(c.getApplicationContext(), YoutubeDL.UpdateChannel._STABLE);
+            Task.prefs(c).edit().putLong("updated", System.currentTimeMillis()).apply();
         }
     }
 
+    /** Loads the engine early so the first request is quicker, and updates it every three days. */
+    static void refreshInBackground(final Context c) {
+        new Thread() {
+            @Override
+            public void run() {
+                try {
+                    init(c);
+                    if (System.currentTimeMillis() - Task.prefs(c).getLong("updated", 0) > 3 * 86400000L) update(c);
+                } catch (Exception ignored) {
+                    // Offline or rate limited: the installed version is used.
+                }
+            }
+        }.start();
+    }
+
     private static String run(Context c, YoutubeDLRequest r) throws Exception {
-        updateIfOld(c);
+        init(c);
         try {
             return YoutubeDL.getInstance().execute(r, "info" + Task.newId(), null).getOut();
         } catch (Exception e) {
@@ -88,7 +96,7 @@ final class YtDl {
 
     /** Returns the finished file, or null when paused or cancelled. Partial files allow resume. */
     static File download(Context c, final Task t, final Task.Control control, File work) throws Exception {
-        updateIfOld(c);
+        init(c);
         if (control.stop) return null;
         File out = new File(work, "yt");
         out.mkdirs();

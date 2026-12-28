@@ -24,6 +24,14 @@ jobs:
           mkdir -p signing
           [ -f signing/debug.keystore ] || keytool -genkeypair -keystore signing/debug.keystore -storepass android \
             -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Alnoor"
+      - name: Check the fast search and suggestions
+        continue-on-error: true
+        run: |
+          curl -s -m 20 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false' -H 'Content-Type: application/json' \
+            -d '{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250101.00.00","hl":"en","gl":"PK"}},"query":"naat"}' > s.json
+          echo "CHECK videos=$(grep -o '"videoRenderer"' s.json | wc -l) more=$(grep -o '"continuationCommand"' s.json | wc -l) bytes=$(wc -c < s.json)"
+          echo "CHECK fields=$(jq -c '[..|.videoRenderer?|objects][0]|{videoId,title:.title.runs[0].text,length:.lengthText.simpleText,by:.ownerText.runs[0].text,views:.shortViewCountText.simpleText}' s.json)"
+          echo "CHECK suggest=$(curl -s -m 20 'https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&ie=utf-8&oe=utf-8&q=naa')"
       - run: gradle --no-daemon assembleDebug
       - run: |
           cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk AlnoorDownloader-arm64.apk

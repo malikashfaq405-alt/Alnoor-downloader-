@@ -91,17 +91,13 @@ final class Sheet {
         heading.setText("Download Options - " + title);
     }
 
-    /** For one video: asks yt-dlp which qualities really exist, with their sizes. */
+    /** For one video: usable at once, then updated with the qualities and sizes that really exist. */
     static void forVideo(final Activity a, final String url, String name, final String picture,
                          final Browser.Page from, final String only, Choice then) {
         final Sheet s = new Sheet(a, name, picture, then);
         s.keepName = from != null && from.name != null;
-        s.start.setAlpha(0.4f);
-        final ProgressBar wait = new ProgressBar(a);
-        s.body.addView(wait, Ui.margin(a, 0, 40, 0, 8));
-        TextView note = Ui.label(a, "Checking available qualities...", 13, Ui.GREY, false);
-        note.setGravity(Gravity.CENTER);
-        s.body.addView(note);
+        s.options(s.generic(only));
+        s.note("Checking exact sizes... you can download right away.", Ui.GREY);
         final Handler handler = new Handler();
         new Thread() {
             @Override
@@ -126,26 +122,38 @@ final class Sheet {
         }.start();
     }
 
-    /** For several videos at once: one quality for all, sizes are not looked up. */
-    static void forMany(Activity a, int count, String only, Choice then) {
-        Sheet s = new Sheet(a, count + " videos", "", then);
+    private List<Option> generic(String only) {
         List<Option> list = new ArrayList<Option>();
         if (!"video".equals(only)) {
             list.add(audio(320, 0));
             list.add(audio(192, 0));
         }
         if (!"audio".equals(only)) for (int h : HEIGHTS) list.add(video(h, 0));
-        s.options(list);
+        return list;
+    }
+
+    private void note(String text, int color) {
+        TextView t = Ui.label(a, text, 12, color, false);
+        body.addView(t, 0, Ui.margin(a, 0, 0, 0, 0));
+    }
+
+    /** For several videos at once: one quality for all, sizes are not looked up. */
+    static void forMany(Activity a, int count, String only, Choice then) {
+        Sheet s = new Sheet(a, count + " videos", "", then);
+        s.options(s.generic(only));
     }
 
     private void fail(String problem) {
-        body.removeAllViews();
-        boolean invalid = problem.contains("Unsupported URL") || problem.contains("not a valid URL");
-        TextView t = Ui.label(a, invalid ? "Invalid link. Please paste a valid video or audio URL."
-                : Ui.online(a) ? "Could not read this video.\n\n" + problem
-                : "No Internet Connection. Please check your network and try again.", 14, Ui.RED, false);
-        body.addView(t, Ui.margin(a, 0, 20, 0, 0));
-        start.setVisibility(View.GONE);
+        if (problem.contains("Unsupported URL") || problem.contains("not a valid URL")) {
+            body.removeAllViews();
+            note("Invalid link. Please paste a valid video or audio URL.", Ui.RED);
+            selected = null;
+            start.setVisibility(View.GONE);
+            return;
+        }
+        body.removeViewAt(0);
+        note(Ui.online(a) ? "Sizes could not be checked. You can still try: " + problem
+                : "No Internet Connection. Please check your network and try again.", Ui.RED);
     }
 
     private static Option audio(int kbps, long duration) {
@@ -227,6 +235,14 @@ final class Sheet {
         radios.clear();
         start.setAlpha(1f);
         String section = "";
+        Option before = selected, same = null, sameKind = null;
+        selected = null;
+        if (before != null) for (Option o : list) {
+            if (o.audio != before.audio) continue;
+            if (sameKind == null) sameKind = o;
+            if (o.height == before.height && o.bitrate == before.bitrate) same = o;
+        }
+        Option wanted = same != null ? same : sameKind != null ? sameKind : list.get(0);
         for (final Option o : list) {
             String name = o.audio ? "Audio (MP3)" : "Video (MP4)";
             if (!name.equals(section)) {
@@ -251,7 +267,7 @@ final class Sheet {
                 }
             });
             body.addView(row);
-            if (selected == null) select(o, radio);
+            if (o == wanted) select(o, radio);
         }
     }
 

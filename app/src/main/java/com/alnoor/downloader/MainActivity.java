@@ -49,16 +49,12 @@ public class MainActivity extends Activity {
         void on(String value);
     }
 
-    private static final class Video {
-        String id, title, info, image, length;
-    }
-
     private static final int HOME = 0, RESULTS = 1, DOWNLOADS = 2, PLAY = 3, SETTINGS = 4, BROWSER = 5;
     private static final int PAGE = 30;
     private static final Pattern LINK = Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
 
     private final Handler handler = new Handler();
-    private final List<Video> videos = new ArrayList<Video>();
+    private final List<YouTube.Video> videos = new ArrayList<YouTube.Video>();
     private final LinkedHashSet<String> chosen = new LinkedHashSet<String>();
     private Library library;
     private Browser browser;
@@ -67,7 +63,7 @@ public class MainActivity extends Activity {
     private TextView downloadCount;
     private EditText input;
     private int screen = HOME, request, limit = PAGE, filter;   // filter: 0 all, 1 video, 2 audio
-    private String query = "", message = "";
+    private String query = "", message = "", nextPage;
     private boolean selecting, loading, more, offline, showCompleted = true, touching;
     private String signature = "";
 
@@ -98,6 +94,7 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
+        YtDl.refreshInBackground(getApplicationContext());
         if (state == null) handleShare(getIntent());
     }
 
@@ -356,7 +353,10 @@ public class MainActivity extends Activity {
             help.setGravity(Gravity.CENTER);
             guide.addView(help, Ui.margin(this, 0, 14, 0, 0));
         }
-        page.addView(guide, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout area = new FrameLayout(this);
+        area.addView(guide, new FrameLayout.LayoutParams(-1, -1));
+        if (!offline) area.addView(Suggest.attach(this, input, true), new FrameLayout.LayoutParams(-1, -2));
+        page.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
         return page;
     }
 
@@ -389,7 +389,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ search
 
-    private void submit(String text) {
+    void submit(String text) {
         if (text == null) return;
         text = text.trim();
         if (text.length() == 0) {
@@ -425,7 +425,9 @@ public class MainActivity extends Activity {
         limit = PAGE;
         videos.clear();
         chosen.clear();
+        nextPage = null;
         selecting = false;
+        Suggest.remember(this, words);
         offline = !Ui.online(this);
         show(RESULTS);
         if (!offline) load();
@@ -437,47 +439,50 @@ public class MainActivity extends Activity {
 
     private void load() {
         final int mine = ++request;
-        final String target = query.startsWith("http") ? query : "ytsearch" + limit + ":" + query;
+        final String words = query;
+        final String token = videos.isEmpty() ? null : nextPage;
+        final boolean adding = !videos.isEmpty();
         final int wanted = limit;
         loading = true;
-        message = videos.isEmpty() ? "Searching..." : "Loading more...";
+        message = adding ? "Loading more..." : "Searching...";
         if (screen == RESULTS) redraw();
         new Thread() {
             @Override
             public void run() {
-                final List<Video> found = new ArrayList<Video>();
+                YouTube.Results result = null;
+                boolean whole = false;      // true when the result replaces the list
                 String problem = null;
-                try {
-                    JSONArray entries = new JSONObject(YtDl.list(getApplicationContext(), target, wanted))
-                            .getJSONArray("entries");
-                    for (int i = 0; i < entries.length(); i++) {
-                        JSONObject e = entries.getJSONObject(i);
-                        String id = e.optString("id");
-                        if (!id.matches("[\\w-]{11}")) continue;     // channels and playlists
-                        Video v = new Video();
-                        v.id = id;
-                        v.title = e.optString("title", "YouTube video");
-                        v.image = "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
-                        long seconds = (long) e.optDouble("duration", 0);
-                        v.length = seconds > 0 ? Ui.time(seconds) : "";
-                        String who = e.isNull("channel") ? "" : e.optString("channel");
-                        double views = e.optDouble("view_count", 0);
-                        v.info = who + (views > 0 ? (who.length() > 0 ? " \u2022 " : "") + short_(views) + " views" : "");
-                        found.add(v);
+                if (!words.startsWith("http") && (!adding || token != null)) {
+                    try {
+                        result = YouTube.search(words, token);
+                        if (result.videos.isEmpty()) result = null;
+                    } catch (Exception e) {
+                        result = null;
                     }
-                } catch (Exception e) {
-                    problem = "Search failed. " + YtDl.reason(e);
                 }
+                if (result == null) {
+                    try {
+                        result = slowList(words, wanted);
+                        whole = true;
+                    } catch (Exception e) {
+                        problem = "Search failed. " + YtDl.reason(e);
+                    }
+                }
+                final YouTube.Results found = result;
+                final boolean replace = whole;
                 final String error = problem;
                 handler.post(new Runnable() {
                     public void run() {
                         if (mine != request) return;
                         loading = false;
                         if (error == null) {
-                            videos.clear();
-                            videos.addAll(found);
-                            more = found.size() >= wanted - 2;
-                            message = found.isEmpty() ? "Nothing found." : "";
+                            if (replace) videos.clear();
+                            java.util.HashSet<String> have = new java.util.HashSet<String>();
+                            for (YouTube.Video v : videos) have.add(v.id);
+                            for (YouTube.Video v : found.videos) if (have.add(v.id)) videos.add(v);
+                            nextPage = found.next;
+                            more = replace ? found.videos.size() >= wanted - 2 : found.next != null;
+                            message = videos.isEmpty() ? "Nothing found." : "";
                         } else {
                             message = error;
                             offline = !Ui.online(MainActivity.this);
@@ -487,6 +492,29 @@ public class MainActivity extends Activity {
                 });
             }
         }.start();
+    }
+
+    private YouTube.Results slowList(String words, int wanted) throws Exception {
+        String target = words.startsWith("http") ? words : "ytsearch" + wanted + ":" + words;
+        JSONArray entries = new JSONObject(YtDl.list(getApplicationContext(), target, wanted))
+                .getJSONArray("entries");
+        YouTube.Results result = new YouTube.Results();
+        for (int i = 0; i < entries.length(); i++) {
+            JSONObject e = entries.getJSONObject(i);
+            String id = e.optString("id");
+            if (!id.matches("[\\w-]{11}")) continue;     // channels and playlists
+            YouTube.Video v = new YouTube.Video();
+            v.id = id;
+            v.title = e.optString("title", "YouTube video");
+            v.image = "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
+            long seconds = (long) e.optDouble("duration", 0);
+            v.length = seconds > 0 ? Ui.time(seconds) : "";
+            String who = e.isNull("channel") ? "" : e.optString("channel");
+            double views = e.optDouble("view_count", 0);
+            v.info = who + (views > 0 ? (who.length() > 0 ? " \u2022 " : "") + short_(views) + " views" : "");
+            result.videos.add(v);
+        }
+        return result;
     }
 
     private static String short_(double n) {
@@ -540,7 +568,10 @@ public class MainActivity extends Activity {
         LinearLayout list = Ui.column(this);
         list.setPadding(dp(12), dp(4), dp(12), dp(12));
         scroll.addView(list);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout area = new FrameLayout(this);
+        area.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        area.addView(Suggest.attach(this, input, false), new FrameLayout.LayoutParams(-1, -1));
+        page.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
         if (offline) {
             offlineCard(list);
             return page;
@@ -557,7 +588,7 @@ public class MainActivity extends Activity {
             });
             list.addView(select);
         }
-        for (Video v : videos) list.addView(result(v, scroll), Ui.margin(this, 0, 8, 0, 0));
+        for (YouTube.Video v : videos) list.addView(result(v, scroll), Ui.margin(this, 0, 8, 0, 0));
         if (message.length() > 0) {
             if (loading) list.addView(new ProgressBar(this), Ui.margin(this, 0, 24, 0, 0));
             TextView t = Ui.label(this, message, 13, Ui.GREY, false);
@@ -625,11 +656,11 @@ public class MainActivity extends Activity {
                 Sheet.forMany(MainActivity.this, chosen.size(), filter == 2 ? "audio" : filter == 1 ? "video" : "",
                         new Sheet.Choice() {
                             public void on(boolean audio, int height, int bitrate, String label, String t, String i) {
-                                List<Video> picked = new ArrayList<Video>();
-                                for (Video v : videos) if (chosen.contains(v.id)) picked.add(v);
+                                List<YouTube.Video> picked = new ArrayList<YouTube.Video>();
+                                for (YouTube.Video v : videos) if (chosen.contains(v.id)) picked.add(v);
                                 // Newest goes on top of the list, so add backwards to keep the order.
                                 List<Task> tasks = new ArrayList<Task>();
-                                for (Video v : picked) {
+                                for (YouTube.Video v : picked) {
                                     tasks.add(task("https://www.youtube.com/watch?v=" + v.id, v.title, v.image,
                                             audio, height, bitrate, label));
                                 }
@@ -662,7 +693,7 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private View result(final Video v, final ScrollView scroll) {
+    private View result(final YouTube.Video v, final ScrollView scroll) {
         LinearLayout card = card();
         if (selecting) {
             CheckBox box = new CheckBox(this);
@@ -739,6 +770,11 @@ public class MainActivity extends Activity {
             return;
         }
         final String link = url;
+        if (image.length() == 0) {
+            Matcher id = Pattern.compile("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/)|youtu\\.be/)([\\w-]{11})")
+                    .matcher(link);
+            if (id.find()) image = "https://i.ytimg.com/vi/" + id.group(1) + "/mqdefault.jpg";
+        }
         Sheet.forVideo(this, link, title, image, from, filter == 2 ? "audio" : filter == 1 ? "video" : "",
                 new Sheet.Choice() {
                     public void on(boolean audio, int height, int bitrate, String label, String name, String picture) {
@@ -1089,9 +1125,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 3.1", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 3.2", new Runnable() {
             public void run() {
-                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.1")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.2")
                         .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
                                 + "warranty.\n\nDRM-protected content is not supported. Download only content "
                                 + "you have the right to save.")
