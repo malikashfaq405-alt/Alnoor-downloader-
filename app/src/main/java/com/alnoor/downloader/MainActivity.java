@@ -1125,9 +1125,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 3.2", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 3.3", new Runnable() {
             public void run() {
-                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.2")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.3")
                         .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
                                 + "warranty.\n\nDRM-protected content is not supported. Download only content "
                                 + "you have the right to save.")
