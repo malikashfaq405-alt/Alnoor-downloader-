@@ -7,8 +7,14 @@ android {
         applicationId 'com.alnoor.downloader'
         minSdk 29
         targetSdk 33
-        versionCode 3
+        versionCode 4
         versionName '2.1'
+    }
+    signingConfigs {
+        debug {
+            def key = rootProject.file('signing/debug.keystore')
+            if (key.exists()) storeFile key
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
