@@ -50,10 +50,10 @@ import java.util.regex.Pattern;
 
 /** Alnoor Downloader screens. GPL-3.0. */
 public class MainActivity extends Activity {
-    private static final int BG = 0xFF1A212B, TOP = 0xFF232C37, CARD = 0xFF262F3B, LINE = 0xFF3B4655;
-    private static final int GREEN = 0xFF2FD39A, BUTTON = 0xFF1F9563, WHITE = 0xFFF2F4F7, GREY = 0xFF9AA5B4;
+    static final int BG = 0xFF1A212B, TOP = 0xFF232C37, CARD = 0xFF262F3B, LINE = 0xFF3B4655;
+    static final int GREEN = 0xFF2FD39A, BUTTON = 0xFF1F9563, WHITE = 0xFFF2F4F7, GREY = 0xFF9AA5B4;
     private static final int GOLD = 0xFFE5B94E, RED = 0xFFF06A6A;
-    private static final int HOME = 0, BROWSER = 1, STREAMS = 2, DOWNLOADS = 3, SETTINGS = 4;
+    private static final int HOME = 0, BROWSER = 1, STREAMS = 2, DOWNLOADS = 3, SETTINGS = 4, SEARCH = 5;
     private static final Pattern LINK = Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
     private static final Pattern MEDIA = Pattern.compile("\\.(mp4|webm|mkv|mp3|m4a|m3u8|mpd)$", Pattern.CASE_INSENSITIVE);
     private static final String[] ADS = {"doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private String pageUrl;
     private int tab = HOME;
     private boolean touching;
+    private SearchScreen results;
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
@@ -161,6 +162,10 @@ public class MainActivity extends Activity {
         downloadsTitle = null;
         foundButton = null;
         drawNav();
+        if (index == SEARCH) {
+            content.addView(results().view());
+            return;
+        }
         if (index == BROWSER) {
             showBrowser();
             return;
@@ -181,6 +186,20 @@ public class MainActivity extends Activity {
             } else showSettings(page);
         }
         fillDownloads();
+    }
+
+    private SearchScreen results() {
+        if (results == null) results = new SearchScreen(this);
+        return results;
+    }
+
+    void openDownloads() {
+        show(DOWNLOADS);
+    }
+
+    private void searchYouTube(String words) {
+        show(SEARCH);
+        results().search(words);
     }
 
     private void drawNav() {
@@ -251,7 +270,7 @@ public class MainActivity extends Activity {
         search.setPadding(dp(10), dp(6), dp(6), dp(6));
         search.addView(image(R.drawable.i_search, GREY), new LinearLayout.LayoutParams(dp(20), dp(20)));
         input = new EditText(this);
-        input.setHint("Paste video link or search website...");
+        input.setHint("Paste link or search YouTube...");
         input.setHintTextColor(GREY);
         input.setTextColor(WHITE);
         input.setTextSize(13);
@@ -395,7 +414,8 @@ public class MainActivity extends Activity {
         }
         String link = firstLink(text);
         if (link != null) analyze(link, false, null);
-        else browse(toUrl(text));
+        else if (text.indexOf(' ') < 0 && text.indexOf('.') > 0) browse(toUrl(text));
+        else searchYouTube(text);
     }
 
     private static String toUrl(String text) {
@@ -452,7 +472,7 @@ public class MainActivity extends Activity {
     private void fillDownloads() {
         List<Task> all = Task.all(this);
         int busy = 0;
-        for (Task t : all) if (t.state == Task.RUNNING || t.state == Task.SAVING) busy++;
+        for (Task t : all) if (t.state == Task.RUNNING || t.state == Task.SAVING || t.state == Task.QUEUED) busy++;
         if (badge != null) {
             badge.setText(String.valueOf(busy));
             badge.setVisibility(busy > 0 ? View.VISIBLE : View.GONE);
@@ -497,6 +517,7 @@ public class MainActivity extends Activity {
 
         final Engine.Control control = t.control;
         final boolean running = t.state == Task.RUNNING && control != null;
+        final boolean waiting = t.state == Task.QUEUED && control != null;
         boolean live = running && control.live;
         String tag = live ? "LIVE CAPTURING" : t.quality.length() > 0 ? t.quality : t.ytdlp ? "YT-DLP" : t.hls ? "M3U8 HLS"
                 : t.audioOnly ? "AUDIO" : "DIRECT";
@@ -527,7 +548,8 @@ public class MainActivity extends Activity {
                 long s = (now - t.started) / 1000;
                 detail += String.format(Locale.US, "  %02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
             }
-        } else if (t.state == Task.SAVING) detail = "Saving to Gallery...";
+        } else if (waiting) detail = "Waiting in queue...";
+        else if (t.state == Task.SAVING) detail = "Saving to Gallery...";
         else if (t.state == Task.DONE) detail = size(t.size) + " \u2022 Saved, tap to open";
         else if (t.state == Task.FAILED) detail = t.error;
         else detail = "Paused at " + t.percent + "%";
@@ -546,7 +568,7 @@ public class MainActivity extends Activity {
         card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
 
         if (t.state != Task.DONE && t.state != Task.SAVING) {
-            ImageView act = image(running ? R.drawable.i_pause : R.drawable.i_play, WHITE);
+            ImageView act = image(running || waiting ? R.drawable.i_pause : R.drawable.i_play, WHITE);
             act.setPadding(dp(7), dp(7), dp(7), dp(7));
             act.setBackground(shape(0xFF384252, 16, LINE));
             click(act, new Runnable() {
@@ -608,6 +630,58 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private static boolean isYouTube(String url) {
+        String host = String.valueOf(Uri.parse(url).getHost()).toLowerCase(Locale.US);
+        return matches(host, "youtube.com") || matches(host, "youtu.be");
+    }
+
+    private void youtubePage(final String url) {
+        Uri u = Uri.parse(url);
+        String path = String.valueOf(u.getPath());
+        String words = path.startsWith("/results") ? u.getQueryParameter("search_query") : null;
+        if (words != null) {
+            searchYouTube(words);
+        } else if (path.startsWith("/playlist")) {
+            searchYouTube(url);
+        } else if (path.startsWith("/watch") || path.startsWith("/shorts/") || url.contains("youtu.be/")) {
+            choose("Download", new String[]{"This video", "Choose from the videos on this page"}, new Pick() {
+                public void on(int which) {
+                    if (which == 0) offerSite(url, false);
+                    else collectVideos();
+                }
+            });
+        } else collectVideos();
+    }
+
+    /** Home, channel and other YouTube pages: list the video links that are on the screen. */
+    private void collectVideos() {
+        web.evaluateJavascript("(function(){var seen={},a=[];"
+                + "document.querySelectorAll('a[href*=\"/watch?\"],a[href*=\"/shorts/\"]').forEach(function(e){"
+                + "var m=e.href.match(/(?:[?&]v=|\\/shorts\\/)([\\w-]{11})/);if(!m)return;"
+                + "var box=e.closest('ytm-video-with-context-renderer,ytm-compact-video-renderer,"
+                + "ytm-rich-item-renderer,ytm-shorts-lockup-view-model,yt-lockup-view-model')||e;"
+                + "var h=box.querySelector('h3,h4');"
+                + "var t=((h&&h.textContent)||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim();"
+                + "if(!seen[m[1]]){seen[m[1]]={id:m[1],title:t};a.push(seen[m[1]])}"
+                + "else if(!seen[m[1]].title)seen[m[1]].title=t});return a})()",
+                new ValueCallback<String>() {
+                    public void onReceiveValue(String value) {
+                        List<SearchScreen.Video> list = new ArrayList<SearchScreen.Video>();
+                        try {
+                            JSONArray a = new JSONArray(value);
+                            for (int i = 0; i < a.length(); i++) {
+                                String title = a.getJSONObject(i).optString("title");
+                                list.add(new SearchScreen.Video(a.getJSONObject(i).getString("id"),
+                                        title.length() > 0 ? title : "YouTube video " + (i + 1)));
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        show(SEARCH);
+                        results().showFound(list);
+                    }
+                });
+    }
+
     private void offerSite(final String link, boolean audioOnly) {
         if (audioOnly) {
             addSite(link, true, 0);
@@ -623,19 +697,24 @@ public class MainActivity extends Activity {
     }
 
     private void addSite(String link, boolean audioOnly, int height) {
+        queueVideo(link, String.valueOf(Uri.parse(link).getHost()).replace("www.", "") + " video",
+                audioOnly, height);
+        toast("Download started");
+        if (tab != DOWNLOADS) show(DOWNLOADS);
+        else fillDownloads();
+    }
+
+    void queueVideo(String link, String title, boolean audioOnly, int height) {
         Task t = new Task();
-        t.id = System.currentTimeMillis();
+        t.id = Task.newId();
         t.url = link;
-        t.title = String.valueOf(Uri.parse(link).getHost()).replace("www.", "") + " video";
+        t.title = clean(title + ".mp4");
         t.quality = audioOnly ? "MP3" : height > 0 ? height + "p" : "BEST";
         t.ytdlp = true;
         t.audioOnly = audioOnly;
         t.height = height;
         Task.add(this, t);
         DownloadService.start(this, t);
-        toast("Download started");
-        if (tab != DOWNLOADS) show(DOWNLOADS);
-        else fillDownloads();
     }
 
     private void analyze(final String link, final boolean audioOnly, final String referer) {
@@ -738,7 +817,7 @@ public class MainActivity extends Activity {
     private void add(String url, String audioUrl, String title, String quality, String mime, boolean hls,
                      boolean audioOnly, String cookie, String referer) {
         Task t = new Task();
-        t.id = System.currentTimeMillis();
+        t.id = Task.newId();
         t.url = url;
         t.audioUrl = audioUrl;
         t.title = title;
@@ -828,8 +907,13 @@ public class MainActivity extends Activity {
         foundButton.setBackgroundColor(BUTTON);
         click(foundButton, new Runnable() {
             public void run() {
-                if (web.getUrl() != null && isSite(web.getUrl())) {
-                    offerSite(web.getUrl(), false);
+                String current = web.getUrl();
+                if (current != null && isYouTube(current)) {
+                    youtubePage(current);
+                    return;
+                }
+                if (current != null && isSite(current)) {
+                    offerSite(current, false);
                     return;
                 }
                 scanVideoTags(new Runnable() {
@@ -868,7 +952,9 @@ public class MainActivity extends Activity {
 
     private void updateFound() {
         if (foundButton == null) return;
-        foundButton.setText(web.getUrl() != null && isSite(web.getUrl()) ? "Download this video"
+        String url = web.getUrl();
+        foundButton.setText(url != null && isYouTube(url) ? "Select videos to download"
+                : url != null && isSite(url) ? "Download this video"
                 : "Download detected media (" + found.size() + ")");
     }
 
@@ -1163,21 +1249,21 @@ public class MainActivity extends Activity {
         return String.format(Locale.US, "%.1f MB", Math.max(bytes, 0) / 1048576.0);
     }
 
-    private void toast(String message) {
+    void toast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
-    private int dp(int value) {
+    int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
     }
 
-    private LinearLayout row() {
+    LinearLayout row() {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
         return l;
@@ -1190,7 +1276,7 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    private GradientDrawable shape(int color, int radius, int stroke) {
+    GradientDrawable shape(int color, int radius, int stroke) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(dp(radius));
@@ -1198,7 +1284,7 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    private TextView label(String value, int size, int color, boolean bold) {
+    TextView label(String value, int size, int color, boolean bold) {
         TextView v = new TextView(this);
         v.setText(value);
         v.setTextSize(size);
@@ -1207,7 +1293,7 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    private ImageView image(int resource, int color) {
+    ImageView image(int resource, int color) {
         ImageView v = new ImageView(this);
         v.setImageResource(resource);
         v.setColorFilter(color);
@@ -1230,7 +1316,7 @@ public class MainActivity extends Activity {
         };
     }
 
-    private void click(View v, final Runnable action) {
+    void click(View v, final Runnable action) {
         v.setOnClickListener(new View.OnClickListener() {
             public void onClick(View view) {
                 action.run();
@@ -1238,7 +1324,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private LinearLayout.LayoutParams margin(int top, int left) {
+    LinearLayout.LayoutParams margin(int top, int left) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = dp(top);
         p.leftMargin = dp(left);

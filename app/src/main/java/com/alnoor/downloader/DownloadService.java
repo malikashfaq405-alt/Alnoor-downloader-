@@ -28,6 +28,32 @@ public class DownloadService extends Service {
     private int active;
     private PowerManager.WakeLock lock;
 
+    // Only two yt-dlp processes run at once; the rest wait in the order they were added.
+    private static final java.util.ArrayList<Engine.Control> line = new java.util.ArrayList<Engine.Control>();
+    private static int busy;
+
+    private static boolean waitTurn(Task t, Engine.Control control) throws InterruptedException {
+        synchronized (line) {
+            while (!control.stop && (busy >= 2 || line.get(0) != control)) {
+                t.state = Task.QUEUED;
+                line.wait(300);
+            }
+            line.remove(control);
+            line.notifyAll();
+            if (control.stop) return false;
+            busy++;
+        }
+        t.state = Task.RUNNING;
+        return true;
+    }
+
+    private static void leave() {
+        synchronized (line) {
+            busy--;
+            line.notifyAll();
+        }
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -89,12 +115,27 @@ public class DownloadService extends Service {
             lock.acquire(6 * 60 * 60 * 1000L);
         }
         final Engine.Control control = t.control;
+        if (t.ytdlp) {
+            synchronized (line) {
+                line.add(control);      // here, on the main thread, so the order is kept
+            }
+            t.state = Task.QUEUED;
+        }
         new Thread() {
             @Override
             public void run() {
                 String message = null;
                 try {
-                    if (perform(t, control)) message = "Saved: " + t.title;
+                    boolean saved = false;
+                    if (!t.ytdlp) saved = perform(t, control);
+                    else if (waitTurn(t, control)) {
+                        try {
+                            saved = perform(t, control);
+                        } finally {
+                            leave();
+                        }
+                    }
+                    if (saved) message = "Saved: " + t.title;
                     else t.state = Task.PAUSED;
                 } catch (Exception e) {
                     t.state = Task.FAILED;

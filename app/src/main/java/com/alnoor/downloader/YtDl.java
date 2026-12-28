@@ -30,17 +30,33 @@ final class YtDl {
         Task.prefs(c).edit().putLong("updated", System.currentTimeMillis()).apply();
     }
 
-    /** Returns the finished file, or null when paused or cancelled. */
-    static File download(Context c, final Task t, final Engine.Control control, File work) throws Exception {
+    private static synchronized void updateIfOld(Context c) throws Exception {
         init(c);
         if (System.currentTimeMillis() - Task.prefs(c).getLong("updated", 0) > 3 * 86400000L) {
-            t.note = "Updating engine...";
             try {
                 update(c);
             } catch (Exception ignored) {
                 // Offline or rate limited: carry on with the installed version.
             }
         }
+    }
+
+    /** JSON with the videos of a search ("ytsearch30:words") or a playlist address. */
+    static String list(Context c, String target, int limit) throws Exception {
+        updateIfOld(c);
+        YoutubeDLRequest r = new YoutubeDLRequest(target);
+        r.addOption("--flat-playlist");
+        r.addOption("-J");
+        r.addOption("--playlist-end", String.valueOf(limit));
+        String proxy = Task.prefs(c).getString("proxy", "");
+        if (proxy.length() > 0) r.addOption("--proxy", "http://" + proxy);
+        return YoutubeDL.getInstance().execute(r, "list" + Task.newId(), null).getOut();
+    }
+
+    /** Returns the finished file, or null when paused or cancelled. */
+    static File download(Context c, final Task t, final Engine.Control control, File work) throws Exception {
+        t.note = "Preparing engine...";
+        updateIfOld(c);
         if (control.stop) return null;
         File out = new File(work, "yt");
         out.mkdirs();

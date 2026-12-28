@@ -11,7 +11,8 @@ import java.util.List;
 
 /** One download and the persisted download list. GPL-3.0. */
 final class Task {
-    static final int RUNNING = 0, PAUSED = 1, DONE = 2, FAILED = 3, SAVING = 4;
+    static final int RUNNING = 0, PAUSED = 1, DONE = 2, FAILED = 3, SAVING = 4, QUEUED = 5;
+    private static long lastId;
 
     long id;
     String url, audioUrl, title, quality = "", cookie, referer, mime = "", uri = "", error = "";
@@ -55,7 +56,7 @@ final class Task {
                 t.percent = o.optInt("percent");
                 t.state = o.optInt("state");
                 // The process was killed while this was running.
-                if (t.state == RUNNING || t.state == SAVING) t.state = PAUSED;
+                if (t.state == RUNNING || t.state == SAVING || t.state == QUEUED) t.state = PAUSED;
                 all.add(t);
             }
         } catch (Exception ignored) {
@@ -78,6 +79,12 @@ final class Task {
         } catch (Exception ignored) {
         }
         prefs(c).edit().putString("tasks", a.toString()).apply();
+    }
+
+    /** Unique even when many downloads are added in the same millisecond. */
+    static synchronized long newId() {
+        lastId = Math.max(System.currentTimeMillis(), lastId + 1);
+        return lastId;
     }
 
     static synchronized void add(Context c, Task t) {
