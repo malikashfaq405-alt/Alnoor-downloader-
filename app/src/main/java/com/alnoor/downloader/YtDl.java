@@ -8,12 +8,16 @@ import com.yausername.youtubedl_android.YoutubeDLRequest;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import kotlin.Unit;
 import kotlin.jvm.functions.Function3;
 
-/** The yt-dlp engine, used for web pages such as YouTube. GPL-3.0. */
+/** The yt-dlp engine. GPL-3.0. */
 final class YtDl {
+    private static final Pattern PROGRESS =
+            Pattern.compile("([\\d.]+)%\\s+of\\s+~?\\s*([\\d.]+\\w+)(?:\\s+at\\s+([\\d.]+\\w+/s))?");
     private static boolean ready;
 
     static synchronized void init(Context c) throws Exception {
@@ -41,21 +45,41 @@ final class YtDl {
         }
     }
 
+    private static String run(Context c, YoutubeDLRequest r) throws Exception {
+        updateIfOld(c);
+        try {
+            return YoutubeDL.getInstance().execute(r, "info" + Task.newId(), null).getOut();
+        } catch (Exception e) {
+            throw new IOException(reason(e));
+        }
+    }
+
     /** JSON with the videos of a search ("ytsearch30:words") or a playlist address. */
     static String list(Context c, String target, int limit) throws Exception {
-        updateIfOld(c);
         YoutubeDLRequest r = new YoutubeDLRequest(target);
         r.addOption("--flat-playlist");
         r.addOption("-J");
         r.addOption("--playlist-end", String.valueOf(limit));
-        String proxy = Task.prefs(c).getString("proxy", "");
-        if (proxy.length() > 0) r.addOption("--proxy", "http://" + proxy);
-        return YoutubeDL.getInstance().execute(r, "list" + Task.newId(), null).getOut();
+        return run(c, r);
     }
 
-    /** Returns the finished file, or null when paused or cancelled. */
-    static File download(Context c, final Task t, final Engine.Control control, File work) throws Exception {
-        t.note = "Preparing engine...";
+    /** JSON with the title and available formats of one video. */
+    static String info(Context c, String url) throws Exception {
+        YoutubeDLRequest r = new YoutubeDLRequest(url);
+        r.addOption("-J");
+        r.addOption("--no-playlist");
+        return run(c, r);
+    }
+
+    static String reason(Exception e) {
+        String message = String.valueOf(e.getMessage());
+        int at = message.lastIndexOf("ERROR:");
+        if (at >= 0) message = message.substring(at + 6).trim();
+        return message.length() > 160 ? message.substring(0, 160) : message;
+    }
+
+    /** Returns the finished file, or null when paused or cancelled. Partial files allow resume. */
+    static File download(Context c, final Task t, final Task.Control control, File work) throws Exception {
         updateIfOld(c);
         if (control.stop) return null;
         File out = new File(work, "yt");
@@ -63,22 +87,23 @@ final class YtDl {
         YoutubeDLRequest r = new YoutubeDLRequest(t.url);
         r.addOption("--no-playlist");
         r.addOption("--no-mtime");
+        r.addOption("--newline");
         r.addOption("-o", out.getPath() + "/%(title).60B.%(ext)s");
-        r.addOption("-N", String.valueOf(Task.prefs(c).getInt("threads", 8)));
-        String proxy = Task.prefs(c).getString("proxy", "");
-        if (proxy.length() > 0) r.addOption("--proxy", "http://" + proxy);
+        r.addOption("-N", "4");
         if (t.audioOnly) {
             r.addOption("-f", "ba/b");
             r.addOption("-x");
             r.addOption("--audio-format", "mp3");
+            r.addOption("--audio-quality", t.bitrate + "K");
         } else {
-            String h = t.height > 0 ? "[height<=" + t.height + "]" : "";
-            r.addOption("-f", "bv*" + h + "[vcodec^=avc1]+ba[ext=m4a]/b" + h + "[ext=mp4]/bv*" + h + "+ba/b" + h + "/b");
+            // "res" is the smaller side, so this also works for upright videos.
+            r.addOption("-S", (t.height > 0 ? "res:" + t.height : "res") + ",vcodec:h264,acodec:m4a");
+            r.addOption("-f", "bv*+ba/b");
             r.addOption("--merge-output-format", "mp4");
         }
         final String id = "task" + t.id;
         final boolean[] finished = {false};
-        // Pause and cancel work by ending the yt-dlp process; .part files let it resume.
+        // Pause and cancel work by ending the yt-dlp process.
         Thread watcher = new Thread() {
             @Override
             public void run() {
@@ -93,21 +118,21 @@ final class YtDl {
             }
         };
         watcher.start();
-        t.note = "Getting video information...";
         try {
             YoutubeDL.getInstance().execute(r, id, new Function3<Float, Long, String, Unit>() {
                 public Unit invoke(Float progress, Long eta, String line) {
-                    if (progress >= 0) t.percent = progress.intValue();
-                    t.note = line.replace("[download]", "").trim();
+                    Matcher m = PROGRESS.matcher(line);
+                    if (m.find()) {
+                        t.percent = (int) Float.parseFloat(m.group(1));
+                        t.amount = m.group(2).replace("iB", "B");
+                        if (m.group(3) != null) t.speed = m.group(3).replace("iB", "B");
+                    }
                     return Unit.INSTANCE;
                 }
             });
         } catch (Exception e) {
             if (control.stop) return null;
-            String message = String.valueOf(e.getMessage());
-            int at = message.lastIndexOf("ERROR:");
-            if (at >= 0) message = message.substring(at + 6).trim();
-            throw new IOException(message.length() > 160 ? message.substring(0, 160) : message);
+            throw new IOException(reason(e));
         } finally {
             finished[0] = true;
         }

@@ -12,22 +12,22 @@ import java.util.List;
 /** One download and the persisted download list. GPL-3.0. */
 final class Task {
     static final int RUNNING = 0, PAUSED = 1, DONE = 2, FAILED = 3, SAVING = 4, QUEUED = 5;
-    private static long lastId;
 
-    long id;
-    String url, audioUrl, title, quality = "", cookie, referer, mime = "", uri = "", error = "";
-    boolean hls, audioOnly, live, ytdlp;
-    int height;
-    volatile String note = "";
-    int state;
-    long size;
-    int percent;
+    static final class Control {
+        volatile boolean stop;
+    }
 
-    volatile Engine.Control control;   // only while running
+    long id, size;
+    String url, title, image = "", quality = "", uri = "", mime = "", error = "";
+    boolean audioOnly;
+    int height, bitrate;            // wanted video height (0 = best) or MP3 kbit/s
+    volatile int state, percent;
+    volatile String speed = "", amount = "";
+    volatile Control control;       // only while queued or running
     volatile boolean cancelled;
-    long speedBytes, speedTime, speed, started;
 
     private static List<Task> all;
+    private static long lastId;
 
     static synchronized List<Task> all(Context c) {
         if (all != null) return all;
@@ -39,21 +39,18 @@ final class Task {
                 Task t = new Task();
                 t.id = o.getLong("id");
                 t.url = o.getString("url");
-                t.audioUrl = o.optString("audioUrl", null);
                 t.title = o.getString("title");
+                t.image = o.optString("image");
                 t.quality = o.optString("quality");
-                t.cookie = o.optString("cookie", null);
-                t.referer = o.optString("referer", null);
-                t.mime = o.optString("mime");
                 t.uri = o.optString("uri");
+                t.mime = o.optString("mime");
                 t.error = o.optString("error");
-                t.hls = o.optBoolean("hls");
-                t.ytdlp = o.optBoolean("ytdlp");
-                t.height = o.optInt("height");
                 t.audioOnly = o.optBoolean("audioOnly");
-                t.live = o.optBoolean("live");
+                t.height = o.optInt("height");
+                t.bitrate = o.optInt("bitrate", 192);
                 t.size = o.optLong("size");
                 t.percent = o.optInt("percent");
+                t.amount = o.optString("amount");
                 t.state = o.optInt("state");
                 // The process was killed while this was running.
                 if (t.state == RUNNING || t.state == SAVING || t.state == QUEUED) t.state = PAUSED;
@@ -64,17 +61,20 @@ final class Task {
         return all;
     }
 
+    /** A copy that is safe to loop over while the list changes. */
+    static synchronized List<Task> snapshot(Context c) {
+        return new ArrayList<Task>(all(c));
+    }
+
     static synchronized void save(Context c) {
         JSONArray a = new JSONArray();
         try {
             for (Task t : all(c)) {
-                JSONObject o = new JSONObject();
-                o.put("id", t.id).put("url", t.url).put("audioUrl", t.audioUrl).put("title", t.title)
-                        .put("quality", t.quality).put("cookie", t.cookie).put("referer", t.referer)
-                        .put("mime", t.mime).put("uri", t.uri).put("error", t.error).put("hls", t.hls).put("ytdlp", t.ytdlp).put("height", t.height)
-                        .put("audioOnly", t.audioOnly).put("live", t.live).put("size", t.size)
-                        .put("percent", t.percent).put("state", t.state);
-                a.put(o);
+                a.put(new JSONObject().put("id", t.id).put("url", t.url).put("title", t.title)
+                        .put("image", t.image).put("quality", t.quality).put("uri", t.uri).put("mime", t.mime)
+                        .put("error", t.error).put("audioOnly", t.audioOnly).put("height", t.height)
+                        .put("bitrate", t.bitrate).put("size", t.size).put("percent", t.percent)
+                        .put("amount", t.amount).put("state", t.state));
             }
         } catch (Exception ignored) {
         }
@@ -102,5 +102,9 @@ final class Task {
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("alnoor", Context.MODE_PRIVATE);
+    }
+
+    static String folder(Context c) {
+        return prefs(c).getString("folder", "AlnoorDownloader");
     }
 }

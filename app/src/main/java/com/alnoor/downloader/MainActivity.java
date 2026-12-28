@@ -7,30 +7,20 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.graphics.BitmapFactory;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.webkit.CookieManager;
-import android.webkit.DownloadListener;
-import android.webkit.URLUtil;
-import android.webkit.ValueCallback;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -39,56 +29,50 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
-import java.io.ByteArrayInputStream;
-import java.net.HttpURLConnection;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Alnoor Downloader screens. GPL-3.0. */
+/** Alnoor Downloader: Download, Play and Settings tabs. GPL-3.0. */
 public class MainActivity extends Activity {
-    static final int BG = 0xFF1A212B, TOP = 0xFF232C37, CARD = 0xFF262F3B, LINE = 0xFF3B4655;
-    static final int GREEN = 0xFF2FD39A, BUTTON = 0xFF1F9563, WHITE = 0xFFF2F4F7, GREY = 0xFF9AA5B4;
-    private static final int GOLD = 0xFFE5B94E, RED = 0xFFF06A6A;
-    private static final int HOME = 0, BROWSER = 1, STREAMS = 2, DOWNLOADS = 3, SETTINGS = 4, SEARCH = 5;
+    interface Pick {
+        void on(int which);
+    }
+
+    interface Text {
+        void on(String value);
+    }
+
+    private static final class Video {
+        String id, title, info, image, length;
+    }
+
+    private static final int HOME = 0, RESULTS = 1, DOWNLOADS = 2, PLAY = 3, SETTINGS = 4;
+    private static final int PAGE = 30;
     private static final Pattern LINK = Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern MEDIA = Pattern.compile("\\.(mp4|webm|mkv|mp3|m4a|m3u8|mpd)$", Pattern.CASE_INSENSITIVE);
-    private static final String[] ADS = {"doubleclick.net", "googlesyndication.com", "googleadservices.com",
-            "adservice.google.com", "google-analytics.com", "googletagmanager.com", "googletagservices.com",
-            "amazon-adsystem.com", "adnxs.com", "taboola.com", "outbrain.com", "popads.net", "popcash.net",
-            "propellerads.com", "adsterra.com", "exoclick.com", "juicyads.com", "mgid.com", "revcontent.com",
-            "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com", "openx.net", "scorecardresearch.com",
-            "quantserve.com", "hotjar.com", "adsafeprotected.com", "moatads.com", "onclickads.net",
-            "trafficjunky.net", "clickadu.com", "hilltopads.net", "admob.com", "unityads.unity3d.com"};
 
     private final Handler handler = new Handler();
-    private final ArrayList<String> found = new ArrayList<String>();
+    private final List<Video> videos = new ArrayList<Video>();
+    private final LinkedHashSet<String> chosen = new LinkedHashSet<String>();
+    private Library library;
     private FrameLayout content;
-    private LinearLayout nav, downloads;
-    private TextView downloadsTitle, badge, foundButton;
-    private EditText input, address;
-    private WebView web;
-    private String pageUrl;
-    private int tab = HOME;
-    private boolean touching;
-    private SearchScreen results;
-
-    @Override
-    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-        int action = e.getActionMasked();
-        if (action == android.view.MotionEvent.ACTION_DOWN) touching = true;
-        else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
-            touching = false;
-        }
-        return super.dispatchTouchEvent(e);
-    }
+    private LinearLayout nav, downloadList;
+    private TextView downloadCount;
+    private EditText input;
+    private int screen = HOME, request, limit = PAGE, filter;   // filter: 0 all, 1 video, 2 audio
+    private String query = "", message = "";
+    private boolean selecting, loading, more, offline, showCompleted = true, touching;
+    private String signature = "";
 
     private final Runnable refresh = new Runnable() {
         public void run() {
-            if (!touching) fillDownloads();
+            if (screen == DOWNLOADS && !touching) fillDownloads(false);
             handler.postDelayed(this, 1000);
         }
     };
@@ -96,15 +80,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(TOP);
-        getWindow().setNavigationBarColor(TOP);
-        LinearLayout root = column();
-        root.setBackgroundColor(BG);
+        library = new Library(this);
+        getWindow().setStatusBarColor(Ui.WHITE);
+        getWindow().setNavigationBarColor(Ui.WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        LinearLayout root = Ui.column(this);
+        root.setBackgroundColor(Ui.SURFACE);
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(line());
-        nav = row();
-        nav.setBackgroundColor(TOP);
+        nav = Ui.row(this);
+        nav.setBackgroundColor(Ui.WHITE);
+        nav.setElevation(dp(8));
         root.addView(nav, new LinearLayout.LayoutParams(-1, dp(62)));
         setContentView(root);
         show(HOME);
@@ -133,953 +119,906 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) touching = true;
+        else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touching = false;
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override
     public void onBackPressed() {
-        if (tab == BROWSER && web != null && web.canGoBack()) web.goBack();
-        else if (tab != HOME) show(HOME);
+        if (screen == RESULTS && selecting) {
+            selecting = false;
+            chosen.clear();
+            redraw();
+        } else if (screen == PLAY && library.back()) {
+            return;
+        } else if (screen != HOME) show(HOME);
         else super.onBackPressed();
     }
 
     private void handleShare(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
-        String link = firstLink(intent.getStringExtra(Intent.EXTRA_TEXT));
-        show(HOME);
-        if (link == null) {
-            toast("The shared text has no web link");
-            return;
-        }
-        input.setText(link);
-        analyze(link, false, null);
+        submit(intent.getStringExtra(Intent.EXTRA_TEXT));
     }
 
-    // ------------------------------------------------------------------ navigation
+    // ------------------------------------------------------------------ frame
 
-    private void show(int index) {
-        tab = index;
-        String typed = input == null ? "" : input.getText().toString();
+    private void show(int target) {
+        screen = target;
+        redraw();
+    }
+
+    void redraw() {
         content.removeAllViews();
-        downloads = null;
-        downloadsTitle = null;
-        foundButton = null;
+        downloadList = null;
+        input = null;
         drawNav();
-        if (index == SEARCH) {
-            content.addView(results().view());
-            return;
-        }
-        if (index == BROWSER) {
-            showBrowser();
-            return;
-        }
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout page = column();
-        scroll.addView(page);
-        content.addView(scroll);
-        if (index == HOME) showHome(page, typed);
-        else {
-            page.setPadding(dp(16), dp(16), dp(16), dp(16));
-            if (index == STREAMS) showStreams(page);
-            else if (index == DOWNLOADS) {
-                downloadsTitle = label("Downloads", 19, WHITE, true);
-                page.addView(downloadsTitle);
-                downloads = column();
-                page.addView(downloads);
-            } else showSettings(page);
-        }
-        fillDownloads();
-    }
-
-    private SearchScreen results() {
-        if (results == null) results = new SearchScreen(this);
-        return results;
+        if (screen == PLAY) content.addView(library.view());
+        else if (screen == RESULTS) content.addView(results());
+        else if (screen == DOWNLOADS) content.addView(downloads());
+        else if (screen == SETTINGS) content.addView(settings());
+        else content.addView(home());
     }
 
     void openDownloads() {
         show(DOWNLOADS);
     }
 
-    private void searchYouTube(String words) {
-        show(SEARCH);
-        results().search(words);
-    }
-
     private void drawNav() {
         nav.removeAllViews();
-        String[] names = {"Home", "Browser", "Streams", "Downloads", "Settings"};
-        int[] icons = {R.drawable.i_home, R.drawable.i_globe, R.drawable.i_live, R.drawable.i_download,
-                R.drawable.i_settings};
-        for (int i = 0; i < names.length; i++) {
+        String[] names = {"Download", "Play", "Settings"};
+        int[] icons = {R.drawable.i_download, R.drawable.i_playbox, R.drawable.i_settings};
+        final int[] targets = {HOME, PLAY, SETTINGS};
+        int current = screen == PLAY ? 1 : screen == SETTINGS ? 2 : 0;
+        for (int i = 0; i < 3; i++) {
             final int index = i;
-            int color = i == tab ? GREEN : GREY;
-            LinearLayout item = column();
+            int color = i == current ? Ui.DARK_GREEN : Ui.GREY;
+            LinearLayout item = Ui.column(this);
             item.setGravity(Gravity.CENTER_HORIZONTAL);
             View mark = new View(this);
-            mark.setBackgroundColor(i == tab ? GREEN : Color.TRANSPARENT);
-            item.addView(mark, new LinearLayout.LayoutParams(dp(52), dp(2)));
-            FrameLayout holder = new FrameLayout(this);
-            holder.addView(image(icons[i], color), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-            if (i == DOWNLOADS) {
-                badge = label("", 10, Color.BLACK, true);
-                badge.setGravity(Gravity.CENTER);
-                badge.setBackground(shape(GREEN, 9, 0));
-                badge.setVisibility(View.GONE);
-                holder.addView(badge, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.RIGHT | Gravity.TOP));
-            }
-            item.addView(holder, new LinearLayout.LayoutParams(dp(48), dp(34)));
-            item.addView(label(names[i], 11, color, false));
-            click(item, new Runnable() {
+            mark.setBackgroundColor(i == current ? Ui.DARK_GREEN : 0);
+            item.addView(mark, new LinearLayout.LayoutParams(dp(64), dp(2)));
+            item.addView(Ui.icon(this, icons[i], color), new LinearLayout.LayoutParams(dp(24), dp(34)));
+            item.addView(Ui.label(this, names[i], 11, color, i == current));
+            Ui.click(item, new Runnable() {
                 public void run() {
-                    show(index);
+                    show(targets[index]);
                 }
             });
             nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
         }
     }
 
-    // ------------------------------------------------------------------ home
-
-    private void showHome(LinearLayout page, String typed) {
-        LinearLayout top = column();
-        top.setBackgroundColor(TOP);
-        top.setPadding(dp(16), dp(12), dp(16), dp(12));
-        page.addView(top);
-
-        LinearLayout header = row();
+    View header(String subtitle, boolean icons) {
+        LinearLayout bar = Ui.row(this);
+        bar.setBackgroundColor(Ui.WHITE);
+        bar.setPadding(dp(14), dp(10), dp(8), dp(6));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.logo);
-        header.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView name = label("Alnoor\nDownloader", 18, WHITE, true);
-        name.setPadding(dp(8), 0, 0, 0);
-        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(headerIcon(R.drawable.i_search, new Runnable() {
-            public void run() {
-                input.requestFocus();
-                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(input, 0);
-            }
-        }));
-        header.addView(headerIcon(R.drawable.i_bookmark, new Runnable() {
-            public void run() {
-                bookmarks();
-            }
-        }));
-        header.addView(headerIcon(R.drawable.i_settings, go(SETTINGS)));
-        header.addView(headerIcon(R.drawable.i_history, go(DOWNLOADS)));
-        top.addView(header);
+        bar.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(dp(8), 0, 0, 0);
+        texts.addView(Ui.label(this, "Alnoor Downloader", 17, Ui.TEXT, true));
+        if (subtitle != null) texts.addView(Ui.label(this, subtitle, 12, Ui.GREY, false));
+        bar.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        if (icons) {
+            bar.addView(Ui.tap(this, R.drawable.i_search, Ui.TEXT, new Runnable() {
+                public void run() {
+                    if (input == null) return;
+                    input.requestFocus();
+                    ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(input, 0);
+                }
+            }));
+            bar.addView(Ui.tap(this, R.drawable.i_history, Ui.TEXT, new Runnable() {
+                public void run() {
+                    openDownloads();
+                }
+            }));
+            bar.addView(Ui.tap(this, R.drawable.i_settings, Ui.TEXT, new Runnable() {
+                public void run() {
+                    show(SETTINGS);
+                }
+            }));
+        }
+        return bar;
+    }
 
-        LinearLayout search = row();
-        search.setBackground(shape(CARD, 10, LINE));
-        search.setPadding(dp(10), dp(6), dp(6), dp(6));
-        search.addView(image(R.drawable.i_search, GREY), new LinearLayout.LayoutParams(dp(20), dp(20)));
+    // ------------------------------------------------------------------ home
+
+    private View home() {
+        LinearLayout page = Ui.column(this);
+        page.addView(header(null, true));
+        LinearLayout top = Ui.column(this);
+        top.setBackgroundColor(Ui.WHITE);
+        top.setPadding(dp(14), dp(4), dp(14), dp(10));
+
+        LinearLayout bar = Ui.row(this);
+        bar.setBackground(Ui.shape(this, Ui.WHITE, 10, Ui.LINE));
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        bar.addView(Ui.tap(this, R.drawable.i_clipboard, Ui.GREY, new Runnable() {
+            public void run() {
+                String clip = clipboard();
+                if (clip == null) toast("Clipboard is empty");
+                else input.setText(clip);
+            }
+        }));
         input = new EditText(this);
-        input.setHint("Paste link or search YouTube...");
-        input.setHintTextColor(GREY);
-        input.setTextColor(WHITE);
+        input.setHint("Paste video link or search YouTube...");
+        input.setHintTextColor(Ui.GREY);
+        input.setTextColor(Ui.TEXT);
         input.setTextSize(13);
         input.setSingleLine(true);
-        input.setBackgroundColor(Color.TRANSPARENT);
-        input.setImeOptions(EditorInfo.IME_ACTION_GO);
-        input.setText(typed);
-        input.setPadding(dp(8), 0, dp(4), 0);
+        input.setBackgroundColor(0);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) {
-                submit();
+                submit(input.getText().toString());
                 return true;
             }
         });
-        search.addView(input, new LinearLayout.LayoutParams(0, dp(38), 1));
-        ImageView paste = image(R.drawable.i_clipboard, GREY);
-        paste.setPadding(dp(8), dp(8), dp(8), dp(8));
-        paste.setBackground(shape(TOP, 8, LINE));
-        click(paste, new Runnable() {
+        bar.addView(input, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView go = Ui.button(this, "Search", true, new Runnable() {
             public void run() {
-                String link = clipboardLink();
-                if (link == null) toast("No link found in the clipboard");
-                else input.setText(link);
+                submit(input.getText().toString());
             }
         });
-        search.addView(paste, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        TextView button = label("GO / Download", 13, WHITE, true);
-        button.setGravity(Gravity.CENTER);
-        button.setBackground(shape(BUTTON, 8, 0));
-        button.setPadding(dp(10), 0, dp(10), 0);
-        click(button, new Runnable() {
-            public void run() {
-                submit();
-            }
-        });
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, dp(38));
-        gp.leftMargin = dp(6);
-        search.addView(button, gp);
-        top.addView(search, margin(12, 0));
+        go.setBackground(Ui.shape(this, Ui.DARK_GREEN, 8, 0));
+        bar.addView(go);
+        top.addView(bar);
 
-        LinearLayout chips = row();
-        chips.addView(chip(R.drawable.i_live, "Detect Streams", GREEN, go(STREAMS)), weight(1.1f));
-        chips.addView(chip(R.drawable.i_shield, "AdBlock", RED, go(BROWSER)), weight(1.15f));
-        chips.addView(chip(R.drawable.i_live, "Live Capture", RED, new Runnable() {
-            public void run() {
-                liveDialog();
-            }
-        }), weight(1f));
-        chips.addView(chip(R.drawable.i_globe, "Proxy", 0xFF4FC3F7, new Runnable() {
-            public void run() {
-                proxyDialog();
-            }
-        }), weight(.8f));
-        top.addView(chips, margin(10, 0));
-        page.addView(line());
-
-        LinearLayout body = column();
-        body.setPadding(dp(16), dp(14), dp(16), dp(16));
-        page.addView(body);
-        body.addView(label("Supported Platforms & Sites", 15, WHITE, true));
-        String[][] sites = {
-                {"YouTube", "YT", "#E02424", "https://m.youtube.com"},
-                {"Facebook", "FB", "#1877F2", "https://m.facebook.com/watch"},
-                {"Instagram", "IG", "#C13584", "https://www.instagram.com"},
-                {"TikTok", "TT", "#0B0B0F", "https://www.tiktok.com"},
-                {"Twitter/X", "X", "#1D9BF0", "https://x.com"},
-                {"Vimeo", "Vm", "#17A9D6", "https://vimeo.com/watch"},
-                {"DailyMotion", "DM", "#1565D8", "https://www.dailymotion.com"},
-                {"Live Streams", "\u25B6", "#E5484D", ""}};
-        LinearLayout line = null;
-        for (int i = 0; i < sites.length; i++) {
-            if (i % 4 == 0) {
-                line = row();
-                body.addView(line, margin(10, 0));
-            }
-            final String[] s = sites[i];
-            LinearLayout cell = column();
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView tile = label(s[1], 17, Color.WHITE, true);
-            tile.setGravity(Gravity.CENTER);
-            tile.setBackground(shape(Color.parseColor(s[2]), 12, 0));
-            cell.addView(tile, new LinearLayout.LayoutParams(dp(44), dp(44)));
-            TextView title = label(s[0], 12, WHITE, false);
-            title.setGravity(Gravity.CENTER);
-            cell.addView(title, margin(4, 0));
-            click(cell, new Runnable() {
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        LinearLayout pills = Ui.row(this);
+        String[] names = {"All", "YouTube", "Video", "Audio", "Downloads"};
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            boolean on = (i == 0 && filter == 0) || (i == 2 && filter == 1) || (i == 3 && filter == 2);
+            pills.addView(Ui.button(this, names[i], on, new Runnable() {
                 public void run() {
-                    if (s[3].length() == 0) liveDialog();
-                    else browse(s[3]);
+                    if (index == 4) {
+                        openDownloads();
+                        return;
+                    }
+                    if (index == 1) {
+                        filter = 0;
+                        String words = input.getText().toString().trim();
+                        if (words.length() > 0) submit(words);
+                        else {
+                            input.requestFocus();
+                            toast("Type what to search on YouTube");
+                        }
+                        return;
+                    }
+                    filter = index == 2 ? 1 : index == 3 ? 2 : 0;
+                    String typed = input.getText().toString();
+                    redraw();
+                    input.setText(typed);
                 }
-            });
-            line.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+            }), Ui.wrap(this, i == 0 ? 0 : 8));
         }
+        scroller.addView(pills);
+        top.addView(scroller, Ui.margin(this, 0, 10, 0, 0));
+        page.addView(top);
 
-        LinearLayout status = row();
-        status.setBackground(shape(CARD, 10, LINE));
-        status.setPadding(dp(10), dp(8), dp(10), dp(8));
-        status.addView(statusItem(R.drawable.i_live, "M3U8 Stream Grabber", "(Ready)"), weight(1f));
-        status.addView(statusItem(R.drawable.i_shield, "Browser Ad Blocker",
-                adBlock() ? "(On)" : "(Off)"), weight(1f));
-        body.addView(status, margin(14, 0));
-
-        LinearLayout head = row();
-        downloadsTitle = label("Downloads", 16, WHITE, true);
-        head.addView(downloadsTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView all = label("View All", 13, GREEN, false);
-        all.setPadding(dp(10), dp(6), 0, dp(6));
-        click(all, go(DOWNLOADS));
-        head.addView(all);
-        body.addView(head, margin(12, 0));
-        downloads = column();
-        body.addView(downloads);
-
-        LinearLayout a = row();
-        a.addView(feature(R.drawable.i_shield, "Built-in AdBlock Browser",
-                "Web browser with ad and pop-up blocker", go(BROWSER)), tile(0));
-        a.addView(feature(R.drawable.i_live, "M3U8 Grabber",
-                "Stream detector & downloader", go(STREAMS)), tile(8));
-        body.addView(a, margin(10, 0));
-        LinearLayout b = row();
-        b.addView(feature(R.drawable.i_music, "Audio Extractor",
-                "Save only the audio (MP3 / M4A)", new Runnable() {
-                    public void run() {
-                        audioDialog();
-                    }
-                }), tile(0));
-        b.addView(feature(R.drawable.i_wifi, "Network & Proxy",
-                "yt-dlp engine, multi-thread and proxy", new Runnable() {
-                    public void run() {
-                        proxyDialog();
-                    }
-                }), tile(8));
-        body.addView(b, margin(8, 0));
+        LinearLayout guide = Ui.column(this);
+        guide.setGravity(Gravity.CENTER);
+        if (offline) offlineCard(guide);
+        else {
+            LinearLayout sites = Ui.row(this);
+            sites.setGravity(Gravity.CENTER);
+            for (String s : new String[]{"YT", "FB", "IG", "TT"}) {
+                TextView tile = Ui.label(this, s, 12, Ui.WHITE, true);
+                tile.setGravity(Gravity.CENTER);
+                tile.setBackground(Ui.shape(this, 0xFF9CA3AF, 8, 0));
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(32), dp(28));
+                p.setMargins(dp(7), 0, dp(7), 0);
+                sites.addView(tile, p);
+            }
+            guide.addView(sites);
+            TextView help = Ui.label(this, "Search videos directly or\npaste a link above", 14, Ui.GREY, false);
+            help.setGravity(Gravity.CENTER);
+            guide.addView(help, Ui.margin(this, 0, 14, 0, 0));
+        }
+        page.addView(guide, new LinearLayout.LayoutParams(-1, 0, 1));
+        return page;
     }
 
-    private void submit() {
-        String text = input.getText().toString().trim();
+    private void offlineCard(LinearLayout into) {
+        empty(into, R.drawable.i_wifi, "No Internet Connection. Please check your network and try again.",
+                "Retry", new Runnable() {
+                    public void run() {
+                        offline = !Ui.online(MainActivity.this);
+                        if (offline) toast("Still offline");
+                        else if (query.length() > 0) search(query);
+                        else redraw();
+                    }
+                });
+    }
+
+    void empty(LinearLayout into, int icon, String text, String action, Runnable then) {
+        LinearLayout box = Ui.column(this);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(24), dp(40), dp(24), dp(24));
+        ImageView picture = Ui.icon(this, icon, Ui.GREEN);
+        picture.setBackground(Ui.shape(this, 0x1A00B074, 44, 0));
+        picture.setPadding(dp(22), dp(22), dp(22), dp(22));
+        box.addView(picture, new LinearLayout.LayoutParams(dp(88), dp(88)));
+        TextView t = Ui.label(this, text, 14, Ui.GREY, false);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t, Ui.margin(this, 0, 14, 0, 14));
+        box.addView(Ui.button(this, action, true, then), new LinearLayout.LayoutParams(-2, -2));
+        into.addView(box);
+    }
+
+    // ------------------------------------------------------------------ search
+
+    private void submit(String text) {
+        if (text == null) return;
+        text = text.trim();
         if (text.length() == 0) {
             toast("Paste a link or type a search");
             return;
         }
-        String link = firstLink(text);
-        if (link != null) analyze(link, false, null);
-        else if (text.indexOf(' ') < 0 && text.indexOf('.') > 0) browse(toUrl(text));
-        else searchYouTube(text);
-    }
-
-    private static String toUrl(String text) {
-        if (text.startsWith("http://") || text.startsWith("https://")) return text;
-        if (text.indexOf(' ') < 0 && text.indexOf('.') > 0) return "https://" + text;
-        return "https://duckduckgo.com/?q=" + Uri.encode(text);
-    }
-
-    private LinearLayout statusItem(int icon, String title, String state) {
-        LinearLayout item = row();
-        item.addView(image(icon, GREEN), new LinearLayout.LayoutParams(dp(22), dp(22)));
-        LinearLayout texts = column();
-        texts.setPadding(dp(8), 0, 0, 0);
-        texts.addView(label(title, 11, WHITE, false));
-        texts.addView(label(state, 11, GREEN, false));
-        item.addView(texts);
-        return item;
-    }
-
-    private LinearLayout feature(int icon, String title, String about, Runnable action) {
-        LinearLayout card = row();
-        card.setGravity(Gravity.TOP);
-        card.setBackground(shape(CARD, 10, LINE));
-        card.setPadding(dp(9), dp(10), dp(9), dp(10));
-        ImageView i = image(icon, GREEN);
-        i.setPadding(dp(5), dp(5), dp(5), dp(5));
-        i.setBackground(shape(0x332FD39A, 7, 0));
-        card.addView(i, new LinearLayout.LayoutParams(dp(30), dp(30)));
-        LinearLayout texts = column();
-        texts.setPadding(dp(8), 0, 0, 0);
-        texts.addView(label(title, 12, WHITE, true));
-        texts.addView(label(about, 11, GREY, false));
-        card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        click(card, action);
-        return card;
-    }
-
-    private LinearLayout chip(int icon, String text, int color, Runnable action) {
-        LinearLayout chip = row();
-        chip.setGravity(Gravity.CENTER);
-        chip.setBackground(shape(CARD, 7, LINE));
-        chip.setPadding(dp(3), dp(6), dp(3), dp(6));
-        chip.addView(image(icon, color), new LinearLayout.LayoutParams(dp(14), dp(14)));
-        TextView t = label(text, 10, WHITE, false);
-        t.setSingleLine(true);
-        t.setPadding(dp(3), 0, 0, 0);
-        chip.addView(t);
-        click(chip, action);
-        return chip;
-    }
-
-    // ------------------------------------------------------------------ download cards
-
-    private void fillDownloads() {
-        List<Task> all = Task.all(this);
-        int busy = 0;
-        for (Task t : all) if (t.state == Task.RUNNING || t.state == Task.SAVING || t.state == Task.QUEUED) busy++;
-        if (badge != null) {
-            badge.setText(String.valueOf(busy));
-            badge.setVisibility(busy > 0 ? View.VISIBLE : View.GONE);
-        }
-        if (downloads == null) return;
-        downloadsTitle.setText("Downloads (" + all.size() + ")");
-        downloads.removeAllViews();
-        int limit = tab == HOME ? 2 : all.size();
-        for (int i = 0; i < all.size() && i < limit; i++) downloads.addView(taskCard(all.get(i)), margin(8, 0));
-        if (all.isEmpty()) {
-            TextView empty = label("No downloads yet. Paste a link above.", 13, GREY, false);
-            empty.setBackground(shape(CARD, 10, LINE));
-            empty.setPadding(dp(14), dp(18), dp(14), dp(18));
-            downloads.addView(empty, margin(8, 0));
-        }
-    }
-
-    private View taskCard(final Task t) {
-        LinearLayout card = row();
-        card.setBackground(shape(CARD, 10, LINE));
-        card.setPadding(dp(10), dp(10), dp(10), dp(10));
-
-        ImageView pic = new ImageView(this);
-        pic.setBackground(shape(0xFF3A4452, 8, LINE));
-        java.io.File thumb = DownloadService.thumb(this, t);
-        if (thumb.exists()) {
-            pic.setImageBitmap(BitmapFactory.decodeFile(thumb.getPath()));
-            pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        } else {
-            pic.setImageResource(t.audioOnly ? R.drawable.i_music : t.hls ? R.drawable.i_live : R.drawable.i_download);
-            pic.setColorFilter(GREY);
-            pic.setPadding(dp(20), dp(12), dp(20), dp(12));
-        }
-        card.addView(pic, new LinearLayout.LayoutParams(dp(78), dp(58)));
-
-        LinearLayout info = column();
-        info.setPadding(dp(10), 0, dp(6), 0);
-        TextView title = label(t.title, 13, WHITE, true);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(title);
-
-        final Engine.Control control = t.control;
-        final boolean running = t.state == Task.RUNNING && control != null;
-        final boolean waiting = t.state == Task.QUEUED && control != null;
-        boolean live = running && control.live;
-        String tag = live ? "LIVE CAPTURING" : t.quality.length() > 0 ? t.quality : t.ytdlp ? "YT-DLP" : t.hls ? "M3U8 HLS"
-                : t.audioOnly ? "AUDIO" : "DIRECT";
-        TextView badgeView = label(tag, 10, live ? GREEN : GOLD, true);
-        badgeView.setPadding(dp(5), dp(1), dp(5), dp(1));
-        badgeView.setBackground(shape(live ? 0x332FD39A : 0x33E5B94E, 4, live ? GREEN : 0x66E5B94E));
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.topMargin = dp(3);
-        info.addView(badgeView, bp);
-
-        String detail;
-        if (running && t.ytdlp) {
-            detail = t.note.length() > 60 ? t.note.substring(0, 60) : t.note;
-        } else if (running) {
-            long now = System.currentTimeMillis(), done = control.done.get();
-            if (t.speedTime == 0) {
-                t.speedTime = now;
-                t.speedBytes = done;
-            } else if (now - t.speedTime >= 900) {
-                t.speed = Math.max(0, done - t.speedBytes) * 1000 / (now - t.speedTime);
-                t.speedTime = now;
-                t.speedBytes = done;
-            }
-            if (t.hls && control.parts > 0 && !control.live) t.percent = control.partsDone * 100 / control.parts;
-            else if (control.total > 0) t.percent = (int) (done * 100 / control.total);
-            detail = size(t.speed) + "/s  (" + size(done) + (control.total > 0 ? " / " + size(control.total) : "") + ")";
-            if (live) {
-                long s = (now - t.started) / 1000;
-                detail += String.format(Locale.US, "  %02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
-            }
-        } else if (waiting) detail = "Waiting in queue...";
-        else if (t.state == Task.SAVING) detail = "Saving to Gallery...";
-        else if (t.state == Task.DONE) detail = size(t.size) + " \u2022 Saved, tap to open";
-        else if (t.state == Task.FAILED) detail = t.error;
-        else detail = "Paused at " + t.percent + "%";
-
-        if (!live && t.state != Task.DONE) {
-            ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            p.setProgress(t.percent);
-            p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-            LinearLayout bar = row();
-            bar.addView(p, new LinearLayout.LayoutParams(0, dp(14), 1));
-            TextView pc = label(" " + t.percent + "%", 11, WHITE, false);
-            bar.addView(pc);
-            info.addView(bar);
-        }
-        info.addView(label(detail, 11, t.state == Task.FAILED ? RED : GREY, false));
-        card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-
-        if (t.state != Task.DONE && t.state != Task.SAVING) {
-            ImageView act = image(running || waiting ? R.drawable.i_pause : R.drawable.i_play, WHITE);
-            act.setPadding(dp(7), dp(7), dp(7), dp(7));
-            act.setBackground(shape(0xFF384252, 16, LINE));
-            click(act, new Runnable() {
-                public void run() {
-                    if (t.control != null) t.control.stop = true;    // pause, or finish a live capture
-                    else DownloadService.start(MainActivity.this, t);
-                    fillDownloads();
-                }
-            });
-            card.addView(act, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        }
-        click(card, new Runnable() {
-            public void run() {
-                if (t.state == Task.DONE) open(t);
-                else remove(t);
-            }
-        });
-        card.setOnLongClickListener(new View.OnLongClickListener() {
-            public boolean onLongClick(View v) {
-                remove(t);
-                return true;
-            }
-        });
-        return card;
-    }
-
-    private void open(Task t) {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(t.uri), t.mime)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-        } catch (Exception e) {
-            toast("Could not open this file");
-        }
-    }
-
-    private void remove(final Task t) {
-        confirm("Remove from list?", t.state == Task.DONE ? "The file stays in your Gallery."
-                : "The download will be cancelled.", new Runnable() {
-            public void run() {
-                t.cancelled = true;
-                if (t.control != null) t.control.stop = true;
-                else DownloadService.delete(DownloadService.work(MainActivity.this, t));
-                DownloadService.thumb(MainActivity.this, t).delete();
-                Task.remove(MainActivity.this, t);
-                Task.save(MainActivity.this);
-                fillDownloads();
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------ analysing a link
-
-    private static boolean isSite(String url) {
-        String host = String.valueOf(Uri.parse(url).getHost()).toLowerCase(Locale.US);
-        for (String d : new String[]{"youtube.com", "youtu.be", "facebook.com", "fb.watch", "instagram.com",
-                "tiktok.com", "twitter.com", "x.com", "vimeo.com", "dailymotion.com", "dai.ly"}) {
-            if (matches(host, d)) return true;
-        }
-        return false;
-    }
-
-    private static boolean isYouTube(String url) {
-        String host = String.valueOf(Uri.parse(url).getHost()).toLowerCase(Locale.US);
-        return matches(host, "youtube.com") || matches(host, "youtu.be");
-    }
-
-    private void youtubePage(final String url) {
-        Uri u = Uri.parse(url);
-        String path = String.valueOf(u.getPath());
-        String words = path.startsWith("/results") ? u.getQueryParameter("search_query") : null;
-        if (words != null) {
-            searchYouTube(words);
-        } else if (path.startsWith("/playlist")) {
-            searchYouTube(url);
-        } else if (path.startsWith("/watch") || path.startsWith("/shorts/") || url.contains("youtu.be/")) {
-            choose("Download", new String[]{"This video", "Choose from the videos on this page"}, new Pick() {
-                public void on(int which) {
-                    if (which == 0) offerSite(url, false);
-                    else collectVideos();
-                }
-            });
-        } else collectVideos();
-    }
-
-    /** Home, channel and other YouTube pages: list the video links that are on the screen. */
-    private void collectVideos() {
-        web.evaluateJavascript("(function(){var seen={},a=[];"
-                + "document.querySelectorAll('a[href*=\"/watch?\"],a[href*=\"/shorts/\"]').forEach(function(e){"
-                + "var m=e.href.match(/(?:[?&]v=|\\/shorts\\/)([\\w-]{11})/);if(!m)return;"
-                + "var box=e.closest('ytm-video-with-context-renderer,ytm-compact-video-renderer,"
-                + "ytm-rich-item-renderer,ytm-shorts-lockup-view-model,yt-lockup-view-model')||e;"
-                + "var h=box.querySelector('h3,h4');"
-                + "var t=((h&&h.textContent)||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim();"
-                + "if(!seen[m[1]]){seen[m[1]]={id:m[1],title:t};a.push(seen[m[1]])}"
-                + "else if(!seen[m[1]].title)seen[m[1]].title=t});return a})()",
-                new ValueCallback<String>() {
-                    public void onReceiveValue(String value) {
-                        List<SearchScreen.Video> list = new ArrayList<SearchScreen.Video>();
-                        try {
-                            JSONArray a = new JSONArray(value);
-                            for (int i = 0; i < a.length(); i++) {
-                                String title = a.getJSONObject(i).optString("title");
-                                list.add(new SearchScreen.Video(a.getJSONObject(i).getString("id"),
-                                        title.length() > 0 ? title : "YouTube video " + (i + 1)));
-                            }
-                        } catch (Exception ignored) {
-                        }
-                        show(SEARCH);
-                        results().showFound(list);
-                    }
-                });
-    }
-
-    private void offerSite(final String link, boolean audioOnly) {
-        if (audioOnly) {
-            addSite(link, true, 0);
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(content.getWindowToken(), 0);
+        Matcher m = LINK.matcher(text);
+        if (!m.find()) {
+            // Something that looks like an address but is not a full link.
+            if (text.indexOf(' ') < 0 && text.matches("(?i).*\\.[a-z]{2,}(/.*)?")) {
+                toast("Invalid link. Please paste a valid video or audio URL.");
+            } else search(text);
             return;
         }
-        final int[] heights = {0, 1080, 720, 480, 360, -1};
-        choose("Download", new String[]{"Best quality", "1080p", "720p", "480p", "360p", "Audio only (MP3)"},
-                new Pick() {
-                    public void on(int which) {
-                        addSite(link, heights[which] < 0, Math.max(0, heights[which]));
-                    }
-                });
-    }
-
-    private void addSite(String link, boolean audioOnly, int height) {
-        queueVideo(link, String.valueOf(Uri.parse(link).getHost()).replace("www.", "") + " video",
-                audioOnly, height);
-        toast("Download started");
-        if (tab != DOWNLOADS) show(DOWNLOADS);
-        else fillDownloads();
-    }
-
-    void queueVideo(String link, String title, boolean audioOnly, int height) {
-        Task t = new Task();
-        t.id = Task.newId();
-        t.url = link;
-        t.title = clean(title + ".mp4");
-        t.quality = audioOnly ? "MP3" : height > 0 ? height + "p" : "BEST";
-        t.ytdlp = true;
-        t.audioOnly = audioOnly;
-        t.height = height;
-        Task.add(this, t);
-        DownloadService.start(this, t);
-    }
-
-    private void analyze(final String link, final boolean audioOnly, final String referer) {
-        if (isSite(link)) {
-            offerSite(link, audioOnly);
+        String link = m.group();
+        if (!Ui.online(this)) {
+            offline = true;
+            query = "";
+            show(HOME);
             return;
         }
-        toast("Checking the link...");
-        final String agent = WebSettings.getDefaultUserAgent(this);
-        Task.prefs(this).edit().putString("agent", agent).apply();
-        final String cookie = CookieManager.getInstance().getCookie(link);
+        offline = false;
+        Uri u = Uri.parse(link);
+        if (String.valueOf(u.getHost()).contains("youtube.") && String.valueOf(u.getPath()).startsWith("/playlist")) {
+            search(link);
+        } else download(link, "video", "");
+    }
+
+    private void search(String words) {
+        query = words;
+        limit = PAGE;
+        videos.clear();
+        chosen.clear();
+        selecting = false;
+        offline = !Ui.online(this);
+        show(RESULTS);
+        if (!offline) load();
+    }
+
+    private void load() {
+        final int mine = ++request;
+        final String target = query.startsWith("http") ? query : "ytsearch" + limit + ":" + query;
+        final int wanted = limit;
+        loading = true;
+        message = videos.isEmpty() ? "Searching..." : "Loading more...";
+        if (screen == RESULTS) redraw();
         new Thread() {
             @Override
             public void run() {
-                String error = null, type = "", name = "";
-                Engine.Playlist playlist = null;
+                final List<Video> found = new ArrayList<Video>();
+                String problem = null;
                 try {
-                    Engine.Net net = DownloadService.net(MainActivity.this, cookie, referer, agent);
-                    String path = String.valueOf(Uri.parse(link).getPath()).toLowerCase(Locale.US);
-                    if (!path.endsWith(".m3u8")) {
-                        HttpURLConnection c = net.open(link, "bytes=0-0");
-                        type = String.valueOf(c.getContentType()).toLowerCase(Locale.US).split(";")[0];
-                        name = URLUtil.guessFileName(c.getURL().toString(),
-                                c.getHeaderField("Content-Disposition"), type);
-                        c.disconnect();
-                    }
-                    if (path.endsWith(".m3u8") || type.contains("mpegurl")) {
-                        playlist = Engine.parse(net.text(link), link);
+                    JSONArray entries = new JSONObject(YtDl.list(getApplicationContext(), target, wanted))
+                            .getJSONArray("entries");
+                    for (int i = 0; i < entries.length(); i++) {
+                        JSONObject e = entries.getJSONObject(i);
+                        String id = e.optString("id");
+                        if (!id.matches("[\\w-]{11}")) continue;     // channels and playlists
+                        Video v = new Video();
+                        v.id = id;
+                        v.title = e.optString("title", "YouTube video");
+                        v.image = "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
+                        long seconds = (long) e.optDouble("duration", 0);
+                        v.length = seconds > 0 ? Ui.time(seconds) : "";
+                        String who = e.isNull("channel") ? "" : e.optString("channel");
+                        double views = e.optDouble("view_count", 0);
+                        v.info = who + (views > 0 ? (who.length() > 0 ? " \u2022 " : "") + short_(views) + " views" : "");
+                        found.add(v);
                     }
                 } catch (Exception e) {
-                    error = "Could not open the link: " + e.getMessage();
+                    problem = "Search failed. " + YtDl.reason(e);
                 }
-                final String problem = error, mime = type, file = name;
-                final Engine.Playlist list = playlist;
+                final String error = problem;
                 handler.post(new Runnable() {
                     public void run() {
-                        if (isFinishing()) return;
-                        if (problem != null) toast(problem);
-                        else if (list != null) offerStream(link, list, audioOnly, cookie, referer);
-                        else if (mime.startsWith("video/") || mime.startsWith("audio/")
-                                || (mime.equals("application/octet-stream") && isMedia(link))) {
-                            offerFile(link, file, mime, audioOnly, cookie, referer);
-                        } else if (mime.contains("dash+xml")) {
-                            toast("MPD (DASH) streams are not supported yet");
+                        if (mine != request) return;
+                        loading = false;
+                        if (error == null) {
+                            videos.clear();
+                            videos.addAll(found);
+                            more = found.size() >= wanted - 2;
+                            message = found.isEmpty() ? "Nothing found." : "";
                         } else {
-                            choose("This is a web page", new String[]{"Try to download its video",
-                                    "Open in browser"}, new Pick() {
-                                public void on(int which) {
-                                    if (which == 0) offerSite(link, audioOnly);
-                                    else browse(link);
-                                }
-                            });
+                            message = error;
+                            offline = !Ui.online(MainActivity.this);
                         }
+                        if (screen == RESULTS) redraw();
                     }
                 });
             }
         }.start();
     }
 
-    private void offerFile(final String link, String name, final String mime, final boolean audioOnly,
-                           final String cookie, final String referer) {
-        final String title = clean(name);
-        if (mime.startsWith("audio/") || audioOnly) {
-            add(link, null, title, "", mime, false, true, cookie, referer);
-            return;
-        }
-        choose(title, new String[]{"Video", "Audio only (M4A)"}, new Pick() {
-            public void on(int which) {
-                add(link, null, title, "", mime, false, which == 1, cookie, referer);
-            }
-        });
+    private static String short_(double n) {
+        if (n >= 1e9) return String.format(Locale.US, "%.1fB", n / 1e9);
+        if (n >= 1e6) return String.format(Locale.US, "%.1fM", n / 1e6);
+        if (n >= 1e3) return String.format(Locale.US, "%.0fK", n / 1e3);
+        return String.valueOf((long) n);
     }
 
-    private void offerStream(final String link, final Engine.Playlist p, final boolean audioOnly,
-                             final String cookie, final String referer) {
-        if (p.encrypted) {
-            toast("This stream is encrypted/protected and is not supported");
-            return;
-        }
-        final String title = clean("Stream " + Uri.parse(link).getHost());
-        if (p.variants.isEmpty()) {
-            add(link, null, title, "", "", true, audioOnly, cookie, referer);
-            return;
-        }
-        if (audioOnly) {
-            Engine.Variant v = p.variants.get(p.variants.size() - 1);
-            add(v.url, v.audioUrl, title, "", "", true, true, cookie, referer);
-            return;
-        }
-        String[] names = new String[p.variants.size()];
-        for (int i = 0; i < names.length; i++) names[i] = p.variants.get(i).label;
-        choose("Choose quality", names, new Pick() {
-            public void on(int which) {
-                Engine.Variant v = p.variants.get(which);
-                add(v.url, v.audioUrl, title, v.label, "", true, false, cookie, referer);
-            }
-        });
-    }
+    private int scrollAt;
 
-    private void add(String url, String audioUrl, String title, String quality, String mime, boolean hls,
-                     boolean audioOnly, String cookie, String referer) {
-        Task t = new Task();
-        t.id = Task.newId();
-        t.url = url;
-        t.audioUrl = audioUrl;
-        t.title = title;
-        t.quality = quality;
-        t.mime = mime;
-        t.hls = hls;
-        t.audioOnly = audioOnly;
-        t.cookie = cookie;
-        t.referer = referer;
-        Task.add(this, t);
-        DownloadService.start(this, t);
-        toast("Download started");
-        if (tab != DOWNLOADS) show(DOWNLOADS);
-        else fillDownloads();
-    }
-
-    private static String clean(String name) {
-        int dot = name.lastIndexOf('.');
-        if (dot > 0 && name.length() - dot <= 5) name = name.substring(0, dot);
-        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
-        if (name.length() > 70) name = name.substring(0, 70);
-        return name.length() == 0 ? "video" : name;
-    }
-
-    // ------------------------------------------------------------------ browser and streams
-
-    private void browse(String url) {
-        show(BROWSER);
-        web.loadUrl(url);
-    }
-
-    private boolean adBlock() {
-        return Task.prefs(this).getBoolean("adblock", true);
-    }
-
-    private static boolean matches(String host, String domain) {
-        return host.equals(domain) || host.endsWith("." + domain);
-    }
-
-    private void showBrowser() {
-        LinearLayout page = column();
-        LinearLayout bar = row();
-        bar.setBackgroundColor(TOP);
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
-        bar.addView(headerIcon(R.drawable.i_back, new Runnable() {
+    private View results() {
+        LinearLayout page = Ui.column(this);
+        LinearLayout bar = Ui.row(this);
+        bar.setBackgroundColor(Ui.WHITE);
+        bar.setPadding(dp(6), dp(8), dp(12), dp(8));
+        bar.addView(Ui.tap(this, R.drawable.i_back, Ui.TEXT, new Runnable() {
             public void run() {
-                if (web.canGoBack()) web.goBack();
+                show(HOME);
             }
         }));
-        address = new EditText(this);
-        address.setSingleLine(true);
-        address.setTextSize(13);
-        address.setTextColor(WHITE);
-        address.setHintTextColor(GREY);
-        address.setHint("Search or type address");
-        address.setSelectAllOnFocus(true);
-        address.setBackground(shape(CARD, 10, LINE));
-        address.setPadding(dp(10), 0, dp(10), 0);
-        address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        address.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+        LinearLayout field = Ui.row(this);
+        field.setBackground(Ui.shape(this, Ui.SURFACE, 10, Ui.LINE));
+        field.setPadding(dp(8), 0, 0, 0);
+        field.addView(Ui.icon(this, R.drawable.i_search, Ui.GREY), new LinearLayout.LayoutParams(dp(18), dp(18)));
+        input = new EditText(this);
+        input.setText(query);
+        input.setTextSize(14);
+        input.setTextColor(Ui.TEXT);
+        input.setSingleLine(true);
+        input.setBackgroundColor(0);
+        input.setPadding(dp(8), 0, 0, 0);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) {
-                String text = address.getText().toString().trim();
-                if (text.length() > 0) web.loadUrl(toUrl(text));
-                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                        .hideSoftInputFromWindow(address.getWindowToken(), 0);
+                submit(input.getText().toString());
                 return true;
             }
         });
-        bar.addView(address, new LinearLayout.LayoutParams(0, dp(40), 1));
-        bar.addView(headerIcon(R.drawable.i_refresh, new Runnable() {
+        field.addView(input, new LinearLayout.LayoutParams(0, dp(40), 1));
+        field.addView(Ui.tap(this, R.drawable.i_close, Ui.GREY, new Runnable() {
             public void run() {
-                web.reload();
+                input.setText("");
+                input.requestFocus();
             }
         }));
-        bar.addView(headerIcon(R.drawable.i_bookmark, new Runnable() {
-            public void run() {
-                addBookmark();
-            }
-        }));
+        bar.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(bar);
-        if (web == null) createWebView();
-        if (web.getParent() != null) ((ViewGroup) web.getParent()).removeView(web);
-        page.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        foundButton = label("", 14, WHITE, true);
-        foundButton.setGravity(Gravity.CENTER);
-        foundButton.setBackgroundColor(BUTTON);
-        click(foundButton, new Runnable() {
-            public void run() {
-                String current = web.getUrl();
-                if (current != null && isYouTube(current)) {
-                    youtubePage(current);
-                    return;
-                }
-                if (current != null && isSite(current)) {
-                    offerSite(current, false);
-                    return;
-                }
-                scanVideoTags(new Runnable() {
-                    public void run() {
-                        show(STREAMS);
-                    }
-                });
-            }
-        });
-        page.addView(foundButton, new LinearLayout.LayoutParams(-1, dp(44)));
-        content.addView(page);
-        if (web.getUrl() != null) address.setText(web.getUrl());
-        updateFound();
-    }
 
-    /** Some players set the video address without a recognisable file name. */
-    private void scanVideoTags(final Runnable then) {
-        web.evaluateJavascript("(function(){var a=[];document.querySelectorAll('video,audio,source')"
-                + ".forEach(function(e){var s=e.currentSrc||e.src;if(s&&s.indexOf('http')==0)a.push(s)});return a})()",
-                new ValueCallback<String>() {
-                    public void onReceiveValue(String value) {
-                        try {
-                            JSONArray a = new JSONArray(value);
-                            for (int i = 0; i < a.length(); i++) remember(a.getString(i));
-                        } catch (Exception ignored) {
-                        }
-                        then.run();
-                    }
-                });
-    }
-
-    private void remember(String url) {
-        if (!found.contains(url) && found.size() < 60) found.add(0, url);
-        updateFound();
-    }
-
-    private void updateFound() {
-        if (foundButton == null) return;
-        String url = web.getUrl();
-        foundButton.setText(url != null && isYouTube(url) ? "Select videos to download"
-                : url != null && isSite(url) ? "Download this video"
-                : "Download detected media (" + found.size() + ")");
-    }
-
-    private void createWebView() {
-        web = new WebView(this);
-        web.setBackgroundColor(BG);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setJavaScriptCanOpenWindowsAutomatically(false);   // no pop-ups
-        s.setSupportMultipleWindows(false);
-        web.setWebViewClient(new WebViewClient() {
-            // API 24 method: no @Override because the build compiles against API 23.
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String scheme = request.getUrl().getScheme();
-                return !"http".equals(scheme) && !"https".equals(scheme);
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-                pageUrl = url;
-                found.clear();
-                updateFound();
-                if (address != null) address.setText(url);
-            }
-
-            @Override
-            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
-                pageUrl = url;
-                if (address != null && !address.hasFocus()) address.setText(url);
-                updateFound();
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                final String url = request.getUrl().toString();
-                String host = String.valueOf(request.getUrl().getHost()).toLowerCase(Locale.US);
-                if (!request.isForMainFrame() && adBlock()) {
-                    for (String ad : ADS) {
-                        if (matches(host, ad)) {
-                            return new WebResourceResponse("text/plain", "utf-8",
-                                    new ByteArrayInputStream(new byte[0]));
-                        }
-                    }
-                }
-                if (isMedia(url)) {
-                    handler.post(new Runnable() {
-                        public void run() {
-                            remember(url);
-                        }
-                    });
-                }
-                return null;
-            }
-        });
-        web.setDownloadListener(new DownloadListener() {
-            public void onDownloadStart(String url, String agent, String disposition, String mime, long length) {
-                if (mime != null && (mime.startsWith("video/") || mime.startsWith("audio/"))) {
-                    offerFile(url, URLUtil.guessFileName(url, disposition, mime), mime, false,
-                            CookieManager.getInstance().getCookie(url), pageUrl);
-                } else toast("Only video and audio files can be downloaded");
-            }
-        });
-        web.loadUrl("https://duckduckgo.com");
-    }
-
-    private void showStreams(LinearLayout page) {
-        page.addView(label("Detected Streams", 19, WHITE, true));
-        page.addView(label("Open a page in the Browser and play the video. M3U8, MP4 and audio links appear here.",
-                12, GREY, false));
-        TextView live = label("Enter an M3U8 / live link", 14, WHITE, true);
-        live.setGravity(Gravity.CENTER);
-        live.setBackground(shape(BUTTON, 10, 0));
-        click(live, new Runnable() {
-            public void run() {
-                liveDialog();
-            }
-        });
-        page.addView(live, new LinearLayout.LayoutParams(-1, dp(44)));
-        for (final String url : found) {
-            Uri u = Uri.parse(url);
-            String path = String.valueOf(u.getPath()).toLowerCase(Locale.US);
-            LinearLayout card = column();
-            card.setBackground(shape(CARD, 10, LINE));
-            card.setPadding(dp(12), dp(10), dp(12), dp(10));
-            card.addView(label((path.endsWith(".m3u8") ? "M3U8 stream" : path.endsWith(".mpd")
-                    ? "MPD (not supported yet)" : "Media file") + " \u2022 " + u.getHost(), 13, WHITE, true));
-            TextView l = label(u.getLastPathSegment() == null ? url : u.getLastPathSegment(), 12, GREY, false);
-            l.setSingleLine(true);
-            card.addView(l);
-            click(card, new Runnable() {
+        final ScrollView scroll = new ScrollView(this);
+        LinearLayout list = Ui.column(this);
+        list.setPadding(dp(12), dp(4), dp(12), dp(12));
+        scroll.addView(list);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (offline) {
+            offlineCard(list);
+            return page;
+        }
+        if (!videos.isEmpty() && !selecting) {
+            TextView select = Ui.label(this, "Select multiple", 13, Ui.DARK_GREEN, true);
+            select.setGravity(Gravity.RIGHT);
+            select.setPadding(0, dp(8), dp(4), 0);
+            Ui.click(select, new Runnable() {
                 public void run() {
-                    analyze(url, false, pageUrl);
+                    selecting = true;
+                    keep(scroll);
                 }
             });
-            page.addView(card, margin(8, 0));
+            list.addView(select);
         }
-        if (found.isEmpty()) page.addView(label("Nothing detected yet.", 13, GREY, false), margin(14, 0));
+        for (Video v : videos) list.addView(result(v, scroll), Ui.margin(this, 0, 8, 0, 0));
+        if (message.length() > 0) {
+            if (loading) list.addView(new ProgressBar(this), Ui.margin(this, 0, 24, 0, 0));
+            TextView t = Ui.label(this, message, 13, Ui.GREY, false);
+            t.setGravity(Gravity.CENTER);
+            list.addView(t, Ui.margin(this, 0, 10, 0, 0));
+        }
+        if (more && !loading && !videos.isEmpty()) {
+            list.addView(Ui.button(this, "Load more results", false, new Runnable() {
+                public void run() {
+                    scrollAt = scroll.getScrollY();
+                    limit += PAGE;
+                    load();
+                }
+            }), Ui.margin(this, 0, 12, 0, 0));
+        }
+        if (selecting) page.addView(selectionBar(scroll));
+        final int y = scrollAt;
+        scroll.post(new Runnable() {
+            public void run() {
+                scroll.scrollTo(0, y);
+            }
+        });
+        scrollAt = 0;
+        return page;
     }
 
-    // ------------------------------------------------------------------ settings and dialogs
+    /** Redraws the results without jumping back to the top. */
+    private void keep(ScrollView scroll) {
+        scrollAt = scroll.getScrollY();
+        redraw();
+    }
 
-    private void showSettings(final LinearLayout page) {
-        page.addView(label("Settings", 19, WHITE, true));
-        page.addView(setting("Ad blocker in browser", adBlock() ? "On" : "Off", new Runnable() {
+    private View selectionBar(final ScrollView scroll) {
+        LinearLayout bar = Ui.row(this);
+        bar.setBackgroundColor(Ui.WHITE);
+        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bar.addView(Ui.label(this, chosen.size() + " selected", 13, Ui.TEXT, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(Ui.button(this, "Number", false, new Runnable() {
             public void run() {
-                Task.prefs(MainActivity.this).edit().putBoolean("adblock", !adBlock()).apply();
-                show(SETTINGS);
+                ask("How many videos? (1 - " + videos.size() + ")", "", new Text() {
+                    public void on(String value) {
+                        if (!value.matches("\\d{1,4}")) return;
+                        chosen.clear();
+                        int n = Math.min(videos.size(), Integer.parseInt(value));
+                        for (int i = 0; i < n; i++) chosen.add(videos.get(i).id);
+                        keep(scroll);
+                    }
+                }, InputType.TYPE_CLASS_NUMBER);
             }
-        }), margin(10, 0));
-        final int threads = Task.prefs(this).getInt("threads", 8);
-        page.addView(setting("Download threads", threads + "x", new Runnable() {
+        }), Ui.wrap(this, 6));
+        bar.addView(Ui.button(this, "Cancel", false, new Runnable() {
             public void run() {
-                final int[] values = {1, 4, 8, 16};
-                choose("Download threads", new String[]{"1x", "4x", "8x", "16x"}, new Pick() {
-                    public void on(int which) {
-                        Task.prefs(MainActivity.this).edit().putInt("threads", values[which]).apply();
-                        show(SETTINGS);
+                selecting = false;
+                chosen.clear();
+                keep(scroll);
+            }
+        }), Ui.wrap(this, 6));
+        bar.addView(Ui.button(this, "Download (" + chosen.size() + ")", true, new Runnable() {
+            public void run() {
+                if (chosen.isEmpty()) {
+                    toast("Tick the videos you want first");
+                    return;
+                }
+                Sheet.forMany(MainActivity.this, chosen.size(), filter == 2 ? "audio" : filter == 1 ? "video" : "",
+                        new Sheet.Choice() {
+                            public void on(boolean audio, int height, int bitrate, String label, String t, String i) {
+                                List<Video> picked = new ArrayList<Video>();
+                                for (Video v : videos) if (chosen.contains(v.id)) picked.add(v);
+                                // Newest goes on top of the list, so add backwards to keep the order.
+                                List<Task> tasks = new ArrayList<Task>();
+                                for (Video v : picked) {
+                                    tasks.add(task("https://www.youtube.com/watch?v=" + v.id, v.title, v.image,
+                                            audio, height, bitrate, label));
+                                }
+                                Collections.reverse(tasks);
+                                for (Task task : tasks) Task.add(MainActivity.this, task);
+                                Collections.reverse(tasks);
+                                for (Task task : tasks) DownloadService.start(MainActivity.this, task);
+                                chosen.clear();
+                                selecting = false;
+                                openDownloads();
+                            }
+                        });
+            }
+        }), Ui.wrap(this, 6));
+        return bar;
+    }
+
+    LinearLayout card() {
+        LinearLayout card = Ui.row(this);
+        card.setBackground(Ui.shape(this, Ui.WHITE, 12, Ui.LINE));
+        card.setPadding(dp(8), dp(8), dp(8), dp(8));
+        card.setElevation(dp(1));
+        return card;
+    }
+
+    TextView durationBadge(String text) {
+        TextView t = Ui.label(this, text, 10, Ui.WHITE, true);
+        t.setPadding(dp(4), 0, dp(4), 0);
+        t.setBackground(Ui.shape(this, 0xCC000000, 4, 0));
+        return t;
+    }
+
+    private View result(final Video v, final ScrollView scroll) {
+        LinearLayout card = card();
+        if (selecting) {
+            CheckBox box = new CheckBox(this);
+            box.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.DARK_GREEN));
+            box.setChecked(chosen.contains(v.id));
+            box.setClickable(false);
+            card.addView(box);
+        }
+        FrameLayout frame = new FrameLayout(this);
+        ImageView picture = new ImageView(this);
+        Ui.picture(this, v.image, picture);
+        frame.addView(picture, new FrameLayout.LayoutParams(-1, -1));
+        if (v.length.length() > 0) {
+            frame.addView(durationBadge(v.length), new FrameLayout.LayoutParams(-2, -2,
+                    Gravity.RIGHT | Gravity.BOTTOM));
+        }
+        card.addView(frame, new LinearLayout.LayoutParams(dp(112), dp(66)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(dp(10), 0, dp(6), 0);
+        TextView title = Ui.label(this, v.title, 13, Ui.TEXT, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(title);
+        TextView info = Ui.label(this, v.info, 11, Ui.GREY, false);
+        info.setSingleLine(true);
+        info.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(info);
+        card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!selecting) {
+            LinearLayout get = Ui.column(this);
+            get.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView arrow = Ui.icon(this, R.drawable.i_download, Ui.WHITE);
+            arrow.setBackground(Ui.shape(this, Ui.DARK_GREEN, 17, 0));
+            arrow.setPadding(dp(7), dp(7), dp(7), dp(7));
+            get.addView(arrow, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            get.addView(Ui.label(this, "Download", 10, Ui.DARK_GREEN, false));
+            Ui.click(get, new Runnable() {
+                public void run() {
+                    download("https://www.youtube.com/watch?v=" + v.id, v.title, v.image);
+                }
+            });
+            card.addView(get);
+        }
+        Ui.click(card, new Runnable() {
+            public void run() {
+                if (!selecting) {
+                    download("https://www.youtube.com/watch?v=" + v.id, v.title, v.image);
+                    return;
+                }
+                if (!chosen.remove(v.id)) chosen.add(v.id);
+                keep(scroll);
+            }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View view) {
+                selecting = true;
+                chosen.add(v.id);
+                keep(scroll);
+                return true;
+            }
+        });
+        return card;
+    }
+
+    // ------------------------------------------------------------------ starting downloads
+
+    private void download(String url, String title, String image) {
+        if (!Ui.online(this)) {
+            toast("No Internet Connection. Please check your network and try again.");
+            return;
+        }
+        final String link = url;
+        Sheet.forVideo(this, link, title, image, filter == 2 ? "audio" : filter == 1 ? "video" : "",
+                new Sheet.Choice() {
+                    public void on(boolean audio, int height, int bitrate, String label, String name, String picture) {
+                        Task t = task(link, name, picture, audio, height, bitrate, label);
+                        Task.add(MainActivity.this, t);
+                        DownloadService.start(MainActivity.this, t);
+                        toast("Download started");
+                        openDownloads();
+                    }
+                });
+    }
+
+    private Task task(String url, String title, String image, boolean audio, int height, int bitrate, String label) {
+        Task t = new Task();
+        t.id = Task.newId();
+        t.url = url;
+        t.title = title;
+        t.image = image;
+        t.audioOnly = audio;
+        t.height = height;
+        t.bitrate = bitrate;
+        t.quality = label;
+        return t;
+    }
+
+    // ------------------------------------------------------------------ downloads
+
+    private View downloads() {
+        LinearLayout page = Ui.column(this);
+        LinearLayout head = Ui.row(this);
+        head.setBackgroundColor(Ui.WHITE);
+        head.setPadding(dp(14), dp(10), dp(14), dp(6));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        head.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(dp(8), 0, 0, 0);
+        texts.addView(Ui.label(this, "Alnoor Downloader", 17, Ui.TEXT, true));
+        downloadCount = Ui.label(this, "", 12, Ui.GREY, false);
+        texts.addView(downloadCount);
+        head.addView(texts);
+        page.addView(head);
+        LinearLayout batch = Ui.row(this);
+        batch.setBackgroundColor(Ui.WHITE);
+        batch.setPadding(dp(12), dp(4), dp(12), dp(10));
+        batch.addView(Ui.button(this, "\u23F8 Pause All", false, new Runnable() {
+            public void run() {
+                for (Task t : Task.snapshot(MainActivity.this)) DownloadService.pause(t);
+            }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.leftMargin = dp(8);
+        batch.addView(Ui.button(this, "\u25B6 Resume All", false, new Runnable() {
+            public void run() {
+                List<Task> all = Task.snapshot(MainActivity.this);
+                Collections.reverse(all);       // oldest first
+                for (Task t : all) if (t.state == Task.PAUSED) DownloadService.start(MainActivity.this, t);
+                fillDownloads(true);
+            }
+        }), p);
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, -2, 1);
+        p2.leftMargin = dp(8);
+        batch.addView(Ui.button(this, "\uD83D\uDDD1 Delete All", false, new Runnable() {
+            public void run() {
+                confirm("Delete all downloads?", "Unfinished downloads are cancelled and the list is cleared. "
+                        + "Finished files stay on your phone.", new Runnable() {
+                    public void run() {
+                        for (Task t : Task.snapshot(MainActivity.this)) drop(t);
+                        fillDownloads(true);
                     }
                 });
             }
-        }), margin(8, 0));
-        page.addView(setting("Update YouTube engine", "yt-dlp", new Runnable() {
+        }), p2);
+        page.addView(batch);
+        ScrollView scroll = new ScrollView(this);
+        downloadList = Ui.column(this);
+        downloadList.setPadding(dp(12), dp(4), dp(12), dp(12));
+        scroll.addView(downloadList);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        fillDownloads(true);
+        return page;
+    }
+
+    private void fillDownloads(boolean force) {
+        if (downloadList == null) return;
+        List<Task> all = Task.snapshot(this);
+        StringBuilder now = new StringBuilder().append(Ui.online(this)).append(showCompleted);
+        for (Task t : all) {
+            now.append(t.id).append(t.state).append(t.percent).append(t.speed).append(t.control != null);
+        }
+        if (!force && now.toString().equals(signature)) return;     // nothing changed
+        signature = now.toString();
+        downloadList.removeAllViews();
+        List<Task> open = new ArrayList<Task>(), done = new ArrayList<Task>();
+        for (Task t : all) (t.state == Task.DONE ? done : open).add(t);
+        downloadCount.setText("Downloading (" + open.size() + ")");
+        if (!Ui.online(this) && !open.isEmpty()) {
+            TextView banner = Ui.label(this, "No Internet Connection. Please check your network and try again."
+                    + "  Tap to Retry", 13, Ui.WHITE, true);
+            banner.setBackground(Ui.shape(this, Ui.RED, 10, 0));
+            banner.setPadding(dp(12), dp(10), dp(12), dp(10));
+            Ui.click(banner, new Runnable() {
+                public void run() {
+                    for (Task t : Task.snapshot(MainActivity.this)) {
+                        if (t.state == Task.FAILED) DownloadService.start(MainActivity.this, t);
+                    }
+                    fillDownloads(true);
+                }
+            });
+            downloadList.addView(banner, Ui.margin(this, 0, 8, 0, 0));
+        }
+        if (all.isEmpty()) {
+            empty(downloadList, R.drawable.i_download, "No downloads yet", "Search Videos", new Runnable() {
+                public void run() {
+                    show(HOME);
+                }
+            });
+            return;
+        }
+        for (Task t : open) downloadList.addView(taskCard(t), Ui.margin(this, 0, 8, 0, 0));
+        if (!done.isEmpty()) {
+            TextView title = Ui.label(this, "Downloaded (Completed)  " + (showCompleted ? "\u25BE" : "\u25B8"),
+                    14, Ui.TEXT, true);
+            title.setPadding(0, dp(14), 0, dp(4));
+            Ui.click(title, new Runnable() {
+                public void run() {
+                    showCompleted = !showCompleted;
+                    fillDownloads(true);
+                }
+            });
+            downloadList.addView(title);
+            if (showCompleted) for (Task t : done) downloadList.addView(taskCard(t), Ui.margin(this, 0, 6, 0, 0));
+        }
+    }
+
+    private View taskCard(final Task t) {
+        LinearLayout card = card();
+        ImageView picture = new ImageView(this);
+        Ui.picture(this, t.image.length() > 0 ? t.image
+                : t.mime.startsWith("video") ? t.uri : "", picture);
+        card.addView(picture, new LinearLayout.LayoutParams(dp(80), dp(62)));
+        LinearLayout info = Ui.column(this);
+        info.setPadding(dp(10), 0, dp(4), 0);
+        TextView title = Ui.label(this, t.title, 13, Ui.TEXT, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(title);
+        card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+        if (t.state == Task.DONE) {
+            info.addView(Ui.label(this, "Completed \u2022 " + Ui.size(t.size) + " \u2022 " + t.quality,
+                    11, Ui.GREY, false));
+            card.addView(Ui.icon(this, R.drawable.i_check, Ui.GREEN),
+                    new LinearLayout.LayoutParams(dp(24), dp(24)));
+            card.addView(Ui.tap(this, R.drawable.i_play, Ui.TEXT, new Runnable() {
+                public void run() {
+                    open(t.uri, t.mime);
+                }
+            }));
+            card.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) {
+                    cancel(t);
+                    return true;
+                }
+            });
+            Ui.click(card, new Runnable() {
+                public void run() {
+                    open(t.uri, t.mime);
+                }
+            });
+            return card;
+        }
+
+        final boolean active = t.control != null && !t.control.stop;
+        LinearLayout bar = Ui.row(this);
+        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setProgress(t.percent);
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(
+                t.state == Task.RUNNING ? Ui.GREEN : Ui.GREY));
+        bar.addView(progress, new LinearLayout.LayoutParams(0, dp(14), 1));
+        bar.addView(Ui.label(this, "  " + t.percent + "%", 11, Ui.TEXT, false));
+        info.addView(bar);
+        String status = t.state == Task.SAVING ? "Saving..."
+                : t.state == Task.QUEUED ? (t.speed.length() > 0 ? t.speed : "Waiting in queue")
+                : t.state == Task.RUNNING ? (t.speed.length() > 0 ? t.speed : "Starting...")
+                : t.state == Task.PAUSED ? "Paused" : "";
+        if (t.state == Task.FAILED) {
+            TextView failed = Ui.label(this, "Failed - Tap to Retry", 11, Ui.WHITE, true);
+            failed.setBackground(Ui.shape(this, Ui.RED, 4, 0));
+            failed.setPadding(dp(6), dp(1), dp(6), dp(1));
+            info.addView(failed, new LinearLayout.LayoutParams(-2, -2));
+            info.addView(Ui.label(this, t.error, 11, Ui.RED, false));
+            Ui.click(card, new Runnable() {
+                public void run() {
+                    DownloadService.start(MainActivity.this, t);
+                    fillDownloads(true);
+                }
+            });
+        } else info.addView(Ui.label(this, status, 11, Ui.GREY, false));
+        info.addView(Ui.label(this, (t.amount.length() > 0 ? t.amount + " \u2022 " : "") + t.quality,
+                11, Ui.GREY, false));
+
+        if (t.state != Task.SAVING) {
+            LinearLayout toggle = Ui.column(this);
+            toggle.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView sign = Ui.icon(this, active ? R.drawable.i_pause : R.drawable.i_play,
+                    active ? Ui.TEXT : Ui.WHITE);
+            sign.setBackground(Ui.shape(this, active ? Ui.WHITE : Ui.DARK_GREEN, 17, active ? Ui.LINE : 0));
+            sign.setPadding(dp(8), dp(8), dp(8), dp(8));
+            toggle.addView(sign, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            toggle.addView(Ui.label(this, active ? "Pause" : "Resume", 10, Ui.GREY, false));
+            Ui.click(toggle, new Runnable() {
+                public void run() {
+                    if (active) DownloadService.pause(t);
+                    else DownloadService.start(MainActivity.this, t);
+                    fillDownloads(true);
+                }
+            });
+            card.addView(toggle);
+        }
+        card.addView(Ui.tap(this, R.drawable.i_close, Ui.GREY, new Runnable() {
+            public void run() {
+                cancel(t);
+            }
+        }));
+        return card;
+    }
+
+    private void cancel(final Task t) {
+        confirm(t.state == Task.DONE ? "Remove from list?" : "Cancel this download?",
+                t.state == Task.DONE ? "The file stays on your phone." : t.title, new Runnable() {
+                    public void run() {
+                        drop(t);
+                        fillDownloads(true);
+                    }
+                });
+    }
+
+    private void drop(Task t) {
+        t.cancelled = true;
+        if (t.control != null) t.control.stop = true;
+        else DownloadService.delete(DownloadService.work(this, t));
+        Task.remove(this, t);
+        Task.save(this);
+    }
+
+    void open(String uri, String mime) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (Exception e) {
+            toast("No app on this phone can play this file");
+        }
+    }
+
+    void storageDenied() {
+        new AlertDialog.Builder(this).setTitle("Storage permission")
+                .setMessage("Alnoor Downloader needs storage permission to save downloads to your device.")
+                .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
+                                Uri.parse("package:" + getPackageName())));
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private View settings() {
+        LinearLayout page = Ui.column(this);
+        page.addView(header("Settings", false));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = Ui.column(this);
+        list.setPadding(dp(12), dp(4), dp(12), dp(12));
+        scroll.addView(list);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        setting(list, "Download Path", "Movies/" + Task.folder(this) + "  and  Music/" + Task.folder(this),
+                new Runnable() {
+                    public void run() {
+                        ask("Folder name", Task.folder(MainActivity.this), new Text() {
+                            public void on(String value) {
+                                value = value.replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+                                if (value.length() == 0) return;
+                                Task.prefs(MainActivity.this).edit().putString("folder", value).apply();
+                                redraw();
+                            }
+                        });
+                    }
+                });
+        setting(list, "Max Simultaneous Downloads", String.valueOf(Task.prefs(this).getInt("max", 2)),
+                new Runnable() {
+                    public void run() {
+                        choose("Max Simultaneous Downloads", new String[]{"1", "2", "3", "4", "5"}, new Pick() {
+                            public void on(int which) {
+                                Task.prefs(MainActivity.this).edit().putInt("max", which + 1).apply();
+                                redraw();
+                            }
+                        });
+                    }
+                });
+        final boolean wifi = Task.prefs(this).getBoolean("wifi", false);
+        setting(list, "Wi-Fi Only Download", wifi ? "On" : "Off", new Runnable() {
+            public void run() {
+                Task.prefs(MainActivity.this).edit().putBoolean("wifi", !wifi).apply();
+                redraw();
+            }
+        });
+        setting(list, "Clear Cache", "Remove temporary files", new Runnable() {
+            public void run() {
+                DownloadService.delete(getCacheDir());
+                java.io.File work = new java.io.File(getExternalFilesDir(null), "work");
+                java.io.File[] folders = work.listFiles();
+                if (folders != null) for (java.io.File f : folders) {
+                    boolean used = false;
+                    for (Task t : Task.snapshot(MainActivity.this)) used |= f.getName().equals(String.valueOf(t.id));
+                    if (!used) DownloadService.delete(f);
+                }
+                toast("Cache cleared");
+            }
+        });
+        setting(list, "Update YouTube engine", "Use this if downloads or search stop working", new Runnable() {
             public void run() {
                 toast("Updating...");
                 new Thread() {
@@ -1100,40 +1039,39 @@ public class MainActivity extends Activity {
                     }
                 }.start();
             }
-        }), margin(8, 0));
-        String proxy = Task.prefs(this).getString("proxy", "");
-        page.addView(setting("Download proxy (HTTP)", proxy.length() == 0 ? "Not set" : proxy, new Runnable() {
+        });
+        setting(list, "About Alnoor Downloader", "Version 3.0", new Runnable() {
             public void run() {
-                proxyDialog();
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.0")
+                        .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
+                                + "warranty.\n\nDRM-protected content is not supported. Download only content "
+                                + "you have the right to save.")
+                        .setPositiveButton("OK", null).show();
             }
-        }), margin(8, 0));
-        page.addView(label("Videos are saved in Movies/" + DownloadService.FOLDER + ", audio in Music/"
-                + DownloadService.FOLDER + ".\n\nDRM-protected content is not supported.\n\nDownload only content you have the right to save. Free software under "
-                + "GPL-3.0, with no warranty.", 12, GREY, false), margin(14, 0));
+        });
+        return page;
     }
 
-    private View setting(String title, String value, Runnable action) {
-        LinearLayout card = row();
-        card.setBackground(shape(CARD, 10, LINE));
-        card.setPadding(dp(14), dp(16), dp(14), dp(16));
-        card.addView(label(title, 14, WHITE, false), new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(label(value, 14, GREEN, true));
-        click(card, action);
-        return card;
+    private void setting(LinearLayout list, String title, String value, Runnable action) {
+        LinearLayout card = card();
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout texts = Ui.column(this);
+        texts.addView(Ui.label(this, title, 14, Ui.TEXT, true));
+        texts.addView(Ui.label(this, value, 12, Ui.GREY, false));
+        card.addView(texts);
+        Ui.click(card, action);
+        list.addView(card, Ui.margin(this, 0, 8, 0, 0));
     }
 
-    private interface Text {
-        void on(String value);
+    // ------------------------------------------------------------------ helpers
+
+    void ask(String title, String value, final Text done) {
+        ask(title, value, done, InputType.TYPE_CLASS_TEXT);
     }
 
-    private interface Pick {
-        void on(int which);
-    }
-
-    private void ask(String title, String hint, String value, final Text done) {
+    private void ask(String title, String value, final Text done, int type) {
         final EditText field = new EditText(this);
-        field.setSingleLine(true);
-        field.setHint(hint);
+        field.setInputType(type);
         field.setText(value);
         new AlertDialog.Builder(this).setTitle(title).setView(field)
                 .setPositiveButton("OK", new DialogInterface.OnClickListener() {
@@ -1143,7 +1081,7 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show();
     }
 
-    private void choose(String title, String[] items, final Pick pick) {
+    void choose(String title, String[] items, final Pick pick) {
         new AlertDialog.Builder(this).setTitle(title).setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int which) {
                 pick.on(which);
@@ -1151,8 +1089,8 @@ public class MainActivity extends Activity {
         }).show();
     }
 
-    private void confirm(String title, String message, final Runnable yes) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+    void confirm(String title, String text, final Runnable yes) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text)
                 .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         yes.run();
@@ -1160,186 +1098,17 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("No", null).show();
     }
 
-    private void liveDialog() {
-        String clip = clipboardLink();
-        ask("Live / M3U8 capture", "https://.../stream.m3u8", clip == null ? "" : clip, new Text() {
-            public void on(String value) {
-                String link = firstLink(value);
-                if (link == null) toast("Enter a valid link");
-                else analyze(link, false, null);
-            }
-        });
-    }
-
-    private void audioDialog() {
-        String clip = clipboardLink();
-        ask("Extract audio", "Video link", clip == null ? "" : clip, new Text() {
-            public void on(String value) {
-                String link = firstLink(value);
-                if (link == null) toast("Enter a valid link");
-                else analyze(link, true, null);
-            }
-        });
-    }
-
-    private void proxyDialog() {
-        ask("HTTP proxy for downloads", "host:port (empty = off)", Task.prefs(this).getString("proxy", ""),
-                new Text() {
-                    public void on(String value) {
-                        if (value.length() > 0 && !value.matches("[^\\s:/]+:\\d{1,5}")) {
-                            toast("Use the form host:port");
-                            return;
-                        }
-                        Task.prefs(MainActivity.this).edit().putString("proxy", value).apply();
-                        toast(value.length() == 0 ? "Proxy off" : "Proxy saved");
-                        if (tab == SETTINGS) show(SETTINGS);
-                    }
-                });
-    }
-
-    private ArrayList<String> savedBookmarks() {
-        ArrayList<String> list = new ArrayList<String>();
-        for (String s : Task.prefs(this).getString("bookmarks", "").split("\n")) if (s.length() > 0) list.add(s);
-        return list;
-    }
-
-    private void addBookmark() {
-        String url = web.getUrl();
-        ArrayList<String> list = savedBookmarks();
-        if (url == null || list.contains(url)) return;
-        list.add(0, url);
-        Task.prefs(this).edit().putString("bookmarks", TextUtils.join("\n", list)).apply();
-        toast("Bookmark saved");
-    }
-
-    private void bookmarks() {
-        final ArrayList<String> list = savedBookmarks();
-        if (list.isEmpty()) {
-            toast("No bookmarks. Add one from the Browser.");
-            return;
-        }
-        choose("Bookmarks", list.toArray(new String[0]), new Pick() {
-            public void on(int which) {
-                browse(list.get(which));
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------ helpers
-
-    private String clipboardLink() {
-        ClipboardManager m = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData clip = m.getPrimaryClip();
+    private String clipboard() {
+        ClipData clip = ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
         CharSequence value = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(this);
-        return firstLink(value == null ? null : value.toString());
+        return value == null || value.length() == 0 ? null : value.toString().trim();
     }
 
-    private static boolean isMedia(String url) {
-        String path = Uri.parse(url).getPath();
-        return path != null && MEDIA.matcher(path).find();
+    void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
 
-    private static String firstLink(String text) {
-        if (text == null) return null;
-        Matcher m = LINK.matcher(text);
-        return m.find() ? m.group() : null;
-    }
-
-    private static String size(long bytes) {
-        return String.format(Locale.US, "%.1f MB", Math.max(bytes, 0) / 1048576.0);
-    }
-
-    void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-    }
-
-    int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
-    }
-
-    LinearLayout column() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        return l;
-    }
-
-    LinearLayout row() {
-        LinearLayout l = new LinearLayout(this);
-        l.setGravity(Gravity.CENTER_VERTICAL);
-        return l;
-    }
-
-    private View line() {
-        View v = new View(this);
-        v.setBackgroundColor(LINE);
-        v.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(1)));
-        return v;
-    }
-
-    GradientDrawable shape(int color, int radius, int stroke) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(radius));
-        if (stroke != 0) g.setStroke(dp(1), stroke);
-        return g;
-    }
-
-    TextView label(String value, int size, int color, boolean bold) {
-        TextView v = new TextView(this);
-        v.setText(value);
-        v.setTextSize(size);
-        v.setTextColor(color);
-        if (bold) v.setTypeface(null, Typeface.BOLD);
-        return v;
-    }
-
-    ImageView image(int resource, int color) {
-        ImageView v = new ImageView(this);
-        v.setImageResource(resource);
-        v.setColorFilter(color);
-        return v;
-    }
-
-    private View headerIcon(int resource, Runnable action) {
-        ImageView v = image(resource, WHITE);
-        v.setPadding(dp(8), dp(8), dp(8), dp(8));
-        v.setLayoutParams(new LinearLayout.LayoutParams(dp(39), dp(40)));
-        click(v, action);
-        return v;
-    }
-
-    private Runnable go(final int target) {
-        return new Runnable() {
-            public void run() {
-                show(target);
-            }
-        };
-    }
-
-    void click(View v, final Runnable action) {
-        v.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View view) {
-                action.run();
-            }
-        });
-    }
-
-    LinearLayout.LayoutParams margin(int top, int left) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = dp(top);
-        p.leftMargin = dp(left);
-        return p;
-    }
-
-    private LinearLayout.LayoutParams weight(float w) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, w);
-        p.rightMargin = dp(4);
-        return p;
-    }
-
-    private LinearLayout.LayoutParams tile(int left) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
-        p.leftMargin = dp(left);
-        return p;
+    private int dp(int value) {
+        return Ui.dp(this, value);
     }
 }

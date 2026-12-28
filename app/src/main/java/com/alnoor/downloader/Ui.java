@@ -1,0 +1,181 @@
+package com.alnoor.downloader;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadataRetriever;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Colours, small view builders and picture loading. GPL-3.0. */
+final class Ui {
+    static final int WHITE = 0xFFFFFFFF, SURFACE = 0xFFF5F7FA, TEXT = 0xFF1A202C, GREY = 0xFF6B7280;
+    static final int LINE = 0xFFE5E7EB, GREEN = 0xFF00B074, DARK_GREEN = 0xFF138A63, RED = 0xFFD93A3A;
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(80);
+
+    static int dp(Context c, int value) {
+        return (int) (value * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    static LinearLayout column(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    static LinearLayout row(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    static GradientDrawable shape(Context c, int color, int radius, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(c, radius));
+        if (stroke != 0) g.setStroke(dp(c, 1), stroke);
+        return g;
+    }
+
+    static TextView label(Context c, String value, int size, int color, boolean bold) {
+        TextView v = new TextView(c);
+        v.setText(value);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        if (bold) v.setTypeface(null, Typeface.BOLD);
+        return v;
+    }
+
+    static TextView button(Context c, String text, boolean filled, Runnable action) {
+        TextView b = label(c, text, 13, filled ? WHITE : TEXT, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+        b.setBackground(shape(c, filled ? DARK_GREEN : WHITE, 20, filled ? 0 : LINE));
+        click(b, action);
+        return b;
+    }
+
+    static ImageView icon(Context c, int resource, int color) {
+        ImageView v = new ImageView(c);
+        v.setImageResource(resource);
+        v.setColorFilter(color);
+        return v;
+    }
+
+    static ImageView tap(Context c, int resource, int color, Runnable action) {
+        ImageView v = icon(c, resource, color);
+        v.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)));
+        click(v, action);
+        return v;
+    }
+
+    static void click(View v, final Runnable action) {
+        v.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View view) {
+                action.run();
+            }
+        });
+    }
+
+    static LinearLayout.LayoutParams margin(Context c, int left, int top, int right, int bottom) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(dp(c, left), dp(c, top), dp(c, right), dp(c, bottom));
+        return p;
+    }
+
+    static LinearLayout.LayoutParams wrap(Context c, int left) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.leftMargin = dp(c, left);
+        return p;
+    }
+
+    static boolean online(Context c) {
+        NetworkInfo n = ((ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE)).getActiveNetworkInfo();
+        return n != null && n.isConnected();
+    }
+
+    static boolean metered(Context c) {
+        return ((ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE)).isActiveNetworkMetered();
+    }
+
+    static String size(long bytes) {
+        return String.format(Locale.US, "%.1f MB", Math.max(bytes, 0) / 1048576.0);
+    }
+
+    static String time(long s) {
+        return s >= 3600 ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                : String.format(Locale.US, "%d:%02d", s / 60, s % 60);
+    }
+
+    /** Loads a web picture, or a frame of a saved video, into the view. */
+    static void picture(final Context c, final String source, final ImageView into) {
+        into.setTag(source);
+        into.setBackground(shape(c, 0xFFE9EDF2, 8, 0));
+        into.setClipToOutline(true);
+        into.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (source == null || source.length() == 0) return;
+        Bitmap ready = CACHE.get(source);
+        if (ready != null) {
+            into.setImageBitmap(ready);
+            return;
+        }
+        final Context app = c.getApplicationContext();
+        POOL.execute(new Runnable() {
+            public void run() {
+                try {
+                    Bitmap b = null;
+                    if (source.startsWith("content:")) {
+                        MediaMetadataRetriever r = new MediaMetadataRetriever();
+                        r.setDataSource(app, Uri.parse(source));
+                        Bitmap frame = r.getFrameAtTime(1000000);
+                        r.release();
+                        if (frame != null) {
+                            b = Bitmap.createScaledBitmap(frame, 320,
+                                    Math.max(1, 320 * frame.getHeight() / frame.getWidth()), true);
+                        }
+                    } else {
+                        HttpURLConnection h = (HttpURLConnection) new URL(source).openConnection();
+                        h.setConnectTimeout(15000);
+                        h.setReadTimeout(15000);
+                        InputStream in = h.getInputStream();
+                        BitmapFactory.Options o = new BitmapFactory.Options();
+                        o.inSampleSize = source.contains("ytimg") ? 1 : 2;
+                        b = BitmapFactory.decodeStream(in, null, o);
+                        in.close();
+                    }
+                    if (b == null) return;
+                    CACHE.put(source, b);
+                    final Bitmap done = b;
+                    MAIN.post(new Runnable() {
+                        public void run() {
+                            if (source.equals(into.getTag())) into.setImageBitmap(done);
+                        }
+                    });
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+}
