@@ -64,11 +64,19 @@ final class YtDl {
     }
 
     /** JSON with the title and available formats of one video. */
-    static String info(Context c, String url) throws Exception {
+    static String info(Context c, String url, Browser.Page from) throws Exception {
         YoutubeDLRequest r = new YoutubeDLRequest(url);
+        if (from != null) headers(r, from.referer, from.agent, from.cookie);
         r.addOption("-J");
         r.addOption("--no-playlist");
         return run(c, r);
+    }
+
+    /** Some sites only serve their video to the browser that is showing the page. */
+    private static void headers(YoutubeDLRequest r, String referer, String agent, String cookie) {
+        if (referer.length() > 0) r.addOption("--referer", referer);
+        if (agent.length() > 0) r.addOption("--user-agent", agent);
+        if (cookie.length() > 0) r.addOption("--add-header", "Cookie:" + cookie);
     }
 
     static String reason(Exception e) {
@@ -88,7 +96,13 @@ final class YtDl {
         r.addOption("--no-playlist");
         r.addOption("--no-mtime");
         r.addOption("--newline");
-        r.addOption("-o", out.getPath() + "/%(title).60B.%(ext)s");
+        String name = "%(title).60B";
+        if (t.fixedName) {
+            name = t.title.replaceAll("[\\\\/:*?\"<>|%\\p{Cntrl}]", "_");
+            if (name.length() > 60) name = name.substring(0, 60);
+        }
+        r.addOption("-o", out.getPath() + "/" + name + ".%(ext)s");
+        headers(r, t.referer, t.agent, t.cookie);
         r.addOption("-N", "4");
         if (t.audioOnly) {
             r.addOption("-f", "ba/b");

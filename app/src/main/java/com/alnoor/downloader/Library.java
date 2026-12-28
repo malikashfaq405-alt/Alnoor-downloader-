@@ -75,7 +75,7 @@ final class Library {
     View view() {
         final List<Item> videos = query(false), audios = query(true);
         LinearLayout page = Ui.column(a);
-        page.addView(a.header("Play / Library", false));
+        page.addView(a.header("Play / Library", true));
         LinearLayout tabs = Ui.row(a);
         tabs.setBackgroundColor(Ui.WHITE);
         String[] names = {"Videos (" + videos.size() + ")", "Audio (" + audios.size() + ")", "Playlists"};
@@ -85,10 +85,11 @@ final class Library {
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             TextView t = Ui.label(a, names[i], 13, i == tab ? Ui.DARK_GREEN : Ui.GREY, i == tab);
             t.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 8));
-            cell.addView(t);
+            t.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.addView(t, new LinearLayout.LayoutParams(-1, -2));
             View mark = new View(a);
             mark.setBackgroundColor(i == tab ? Ui.DARK_GREEN : 0);
-            cell.addView(mark, new LinearLayout.LayoutParams(-1, Ui.dp(a, 2)));
+            cell.addView(mark, new LinearLayout.LayoutParams(Ui.dp(a, 92), Ui.dp(a, 2)));
             Ui.click(cell, new Runnable() {
                 public void run() {
                     tab = index;

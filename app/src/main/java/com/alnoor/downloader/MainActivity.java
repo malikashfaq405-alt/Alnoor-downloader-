@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
         String id, title, info, image, length;
     }
 
-    private static final int HOME = 0, RESULTS = 1, DOWNLOADS = 2, PLAY = 3, SETTINGS = 4;
+    private static final int HOME = 0, RESULTS = 1, DOWNLOADS = 2, PLAY = 3, SETTINGS = 4, BROWSER = 5;
     private static final int PAGE = 30;
     private static final Pattern LINK = Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
 
@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private final List<Video> videos = new ArrayList<Video>();
     private final LinkedHashSet<String> chosen = new LinkedHashSet<String>();
     private Library library;
+    private Browser browser;
     private FrameLayout content;
     private LinearLayout nav, downloadList;
     private TextView downloadCount;
@@ -110,11 +111,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         handler.post(refresh);
+        if (browser != null && screen == BROWSER) browser.show();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (browser != null) browser.hide();
         handler.removeCallbacks(refresh);
     }
 
@@ -132,6 +135,8 @@ public class MainActivity extends Activity {
             selecting = false;
             chosen.clear();
             redraw();
+        } else if (screen == BROWSER && browser.back()) {
+            return;
         } else if (screen == PLAY && library.back()) {
             return;
         } else if (screen != HOME) show(HOME);
@@ -155,12 +160,26 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         downloadList = null;
         input = null;
+        if (browser != null && screen != BROWSER) browser.hide();
         drawNav();
         if (screen == PLAY) content.addView(library.view());
         else if (screen == RESULTS) content.addView(results());
         else if (screen == DOWNLOADS) content.addView(downloads());
         else if (screen == SETTINGS) content.addView(settings());
+        else if (screen == BROWSER) content.addView(browser.view());
         else content.addView(home());
+    }
+
+    /** Opens the browser; null keeps the page that was already open. */
+    void browse(String address) {
+        if (browser == null) browser = new Browser(this);
+        screen = BROWSER;
+        redraw();
+        browser.open(address);
+    }
+
+    void goHome() {
+        show(HOME);
     }
 
     void openDownloads() {
@@ -169,8 +188,8 @@ public class MainActivity extends Activity {
 
     private void drawNav() {
         nav.removeAllViews();
-        String[] names = {"Download", "Play", "Settings"};
-        int[] icons = {R.drawable.i_download, R.drawable.i_playbox, R.drawable.i_settings};
+        String[] names = {"Search", "Play", "Settings"};
+        int[] icons = {R.drawable.i_search, R.drawable.i_playbox, R.drawable.i_settings};
         final int[] targets = {HOME, PLAY, SETTINGS};
         int current = screen == PLAY ? 1 : screen == SETTINGS ? 2 : 0;
         for (int i = 0; i < 3; i++) {
@@ -182,7 +201,9 @@ public class MainActivity extends Activity {
             mark.setBackgroundColor(i == current ? Ui.DARK_GREEN : 0);
             item.addView(mark, new LinearLayout.LayoutParams(dp(64), dp(2)));
             item.addView(Ui.icon(this, icons[i], color), new LinearLayout.LayoutParams(dp(24), dp(34)));
-            item.addView(Ui.label(this, names[i], 11, color, i == current));
+            TextView name = Ui.label(this, names[i], 11, color, i == current);
+            name.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.addView(name, new LinearLayout.LayoutParams(-1, -2));
             Ui.click(item, new Runnable() {
                 public void run() {
                     show(targets[index]);
@@ -207,7 +228,7 @@ public class MainActivity extends Activity {
         if (icons) {
             bar.addView(Ui.tap(this, R.drawable.i_search, Ui.TEXT, new Runnable() {
                 public void run() {
-                    if (input == null) return;
+                    if (screen != HOME) show(HOME);
                     input.requestFocus();
                     ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(input, 0);
                 }
@@ -272,17 +293,21 @@ public class MainActivity extends Activity {
         HorizontalScrollView scroller = new HorizontalScrollView(this);
         scroller.setHorizontalScrollBarEnabled(false);
         LinearLayout pills = Ui.row(this);
-        String[] names = {"All", "YouTube", "Video", "Audio", "Downloads"};
+        String[] names = {"All", "Browser", "YouTube", "Video", "Audio", "Downloads"};
         for (int i = 0; i < names.length; i++) {
             final int index = i;
-            boolean on = (i == 0 && filter == 0) || (i == 2 && filter == 1) || (i == 3 && filter == 2);
+            boolean on = (i == 0 && filter == 0) || (i == 3 && filter == 1) || (i == 4 && filter == 2);
             pills.addView(Ui.button(this, names[i], on, new Runnable() {
                 public void run() {
-                    if (index == 4) {
+                    if (index == 1) {
+                        browse(null);
+                        return;
+                    }
+                    if (index == 5) {
                         openDownloads();
                         return;
                     }
-                    if (index == 1) {
+                    if (index == 2) {
                         filter = 0;
                         String words = input.getText().toString().trim();
                         if (words.length() > 0) submit(words);
@@ -292,7 +317,7 @@ public class MainActivity extends Activity {
                         }
                         return;
                     }
-                    filter = index == 2 ? 1 : index == 3 ? 2 : 0;
+                    filter = index == 3 ? 1 : index == 4 ? 2 : 0;
                     String typed = input.getText().toString();
                     redraw();
                     input.setText(typed);
@@ -309,12 +334,21 @@ public class MainActivity extends Activity {
         else {
             LinearLayout sites = Ui.row(this);
             sites.setGravity(Gravity.CENTER);
+            final String[] addresses = {"https://m.youtube.com", "https://m.facebook.com/watch",
+                    "https://www.instagram.com", "https://www.tiktok.com"};
+            int tileNumber = 0;
             for (String s : new String[]{"YT", "FB", "IG", "TT"}) {
+                final String site = addresses[tileNumber++];
                 TextView tile = Ui.label(this, s, 12, Ui.WHITE, true);
                 tile.setGravity(Gravity.CENTER);
                 tile.setBackground(Ui.shape(this, 0xFF9CA3AF, 8, 0));
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(32), dp(28));
                 p.setMargins(dp(7), 0, dp(7), 0);
+                Ui.click(tile, new Runnable() {
+                    public void run() {
+                        browse(site);
+                    }
+                });
                 sites.addView(tile, p);
             }
             guide.addView(sites);
@@ -368,7 +402,7 @@ public class MainActivity extends Activity {
         if (!m.find()) {
             // Something that looks like an address but is not a full link.
             if (text.indexOf(' ') < 0 && text.matches("(?i).*\\.[a-z]{2,}(/.*)?")) {
-                toast("Invalid link. Please paste a valid video or audio URL.");
+                browse("https://" + text);
             } else search(text);
             return;
         }
@@ -395,6 +429,10 @@ public class MainActivity extends Activity {
         offline = !Ui.online(this);
         show(RESULTS);
         if (!offline) load();
+    }
+
+    void searchWords(String words) {
+        search(words);
     }
 
     private void load() {
@@ -660,7 +698,7 @@ public class MainActivity extends Activity {
             arrow.setBackground(Ui.shape(this, Ui.DARK_GREEN, 17, 0));
             arrow.setPadding(dp(7), dp(7), dp(7), dp(7));
             get.addView(arrow, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            get.addView(Ui.label(this, "Download", 10, Ui.DARK_GREEN, false));
+            get.addView(Ui.label(this, "Download", 10, Ui.DARK_GREEN, false), new LinearLayout.LayoutParams(-2, -2));
             Ui.click(get, new Runnable() {
                 public void run() {
                     download("https://www.youtube.com/watch?v=" + v.id, v.title, v.image);
@@ -692,19 +730,29 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ starting downloads
 
     private void download(String url, String title, String image) {
+        download(url, title, image, null);
+    }
+
+    void download(String url, String title, String image, final Browser.Page from) {
         if (!Ui.online(this)) {
             toast("No Internet Connection. Please check your network and try again.");
             return;
         }
         final String link = url;
-        Sheet.forVideo(this, link, title, image, filter == 2 ? "audio" : filter == 1 ? "video" : "",
+        Sheet.forVideo(this, link, title, image, from, filter == 2 ? "audio" : filter == 1 ? "video" : "",
                 new Sheet.Choice() {
                     public void on(boolean audio, int height, int bitrate, String label, String name, String picture) {
                         Task t = task(link, name, picture, audio, height, bitrate, label);
+                        if (from != null) {
+                            t.referer = from.referer;
+                            t.agent = from.agent;
+                            t.cookie = from.cookie;
+                            t.fixedName = from.name != null;
+                        }
                         Task.add(MainActivity.this, t);
                         DownloadService.start(MainActivity.this, t);
                         toast("Download started");
-                        openDownloads();
+                        if (screen != BROWSER) openDownloads();
                     }
                 });
     }
@@ -907,7 +955,8 @@ public class MainActivity extends Activity {
             sign.setBackground(Ui.shape(this, active ? Ui.WHITE : Ui.DARK_GREEN, 17, active ? Ui.LINE : 0));
             sign.setPadding(dp(8), dp(8), dp(8), dp(8));
             toggle.addView(sign, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            toggle.addView(Ui.label(this, active ? "Pause" : "Resume", 10, Ui.GREY, false));
+            toggle.addView(Ui.label(this, active ? "Pause" : "Resume", 10, Ui.GREY, false),
+                    new LinearLayout.LayoutParams(-2, -2));
             Ui.click(toggle, new Runnable() {
                 public void run() {
                     if (active) DownloadService.pause(t);
@@ -1040,9 +1089,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 3.0", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 3.1", new Runnable() {
             public void run() {
-                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.0")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.1")
                         .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
                                 + "warranty.\n\nDRM-protected content is not supported. Download only content "
                                 + "you have the right to save.")

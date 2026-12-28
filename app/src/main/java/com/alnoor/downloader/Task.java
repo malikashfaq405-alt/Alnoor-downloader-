@@ -19,7 +19,8 @@ final class Task {
 
     long id, size;
     String url, title, image = "", quality = "", uri = "", mime = "", error = "";
-    boolean audioOnly;
+    String referer = "", agent = "", cookie = "";
+    boolean audioOnly, fixedName;
     int height, bitrate;            // wanted video height (0 = best) or MP3 kbit/s
     volatile int state, percent;
     volatile String speed = "", amount = "";
@@ -44,6 +45,10 @@ final class Task {
                 t.quality = o.optString("quality");
                 t.uri = o.optString("uri");
                 t.mime = o.optString("mime");
+                t.referer = o.optString("referer");
+                t.agent = o.optString("agent");
+                t.cookie = o.optString("cookie");
+                t.fixedName = o.optBoolean("fixedName");
                 t.error = o.optString("error");
                 t.audioOnly = o.optBoolean("audioOnly");
                 t.height = o.optInt("height");
@@ -74,7 +79,8 @@ final class Task {
                         .put("image", t.image).put("quality", t.quality).put("uri", t.uri).put("mime", t.mime)
                         .put("error", t.error).put("audioOnly", t.audioOnly).put("height", t.height)
                         .put("bitrate", t.bitrate).put("size", t.size).put("percent", t.percent)
-                        .put("amount", t.amount).put("state", t.state));
+                        .put("amount", t.amount).put("state", t.state).put("referer", t.referer)
+                        .put("agent", t.agent).put("cookie", t.cookie).put("fixedName", t.fixedName));
             }
         } catch (Exception ignored) {
         }

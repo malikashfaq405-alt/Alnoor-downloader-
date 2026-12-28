@@ -42,6 +42,7 @@ final class Sheet {
     private final Choice choice;
     private Option selected;
     private String title, image;
+    private boolean keepName;     // a bare media file has no good title of its own
 
     private Sheet(Activity activity, String name, String picture, Choice then) {
         a = activity;
@@ -92,8 +93,9 @@ final class Sheet {
 
     /** For one video: asks yt-dlp which qualities really exist, with their sizes. */
     static void forVideo(final Activity a, final String url, String name, final String picture,
-                         final String only, Choice then) {
+                         final Browser.Page from, final String only, Choice then) {
         final Sheet s = new Sheet(a, name, picture, then);
+        s.keepName = from != null && from.name != null;
         s.start.setAlpha(0.4f);
         final ProgressBar wait = new ProgressBar(a);
         s.body.addView(wait, Ui.margin(a, 0, 40, 0, 8));
@@ -107,7 +109,7 @@ final class Sheet {
                 JSONObject result = null;
                 String error = "";
                 try {
-                    result = new JSONObject(YtDl.info(a.getApplicationContext(), url));
+                    result = new JSONObject(YtDl.info(a.getApplicationContext(), url, from));
                 } catch (Exception e) {
                     error = String.valueOf(e.getMessage());
                 }
@@ -173,7 +175,7 @@ final class Sheet {
     }
 
     private void show(JSONObject info, String only) {
-        title = info.optString("title", title);
+        if (!keepName) title = info.optString("title", title);
         heading.setText("Download Options - " + title);
         if (image.length() == 0 && !info.isNull("thumbnail")) image = info.optString("thumbnail");
         long duration = (long) info.optDouble("duration", 0);
