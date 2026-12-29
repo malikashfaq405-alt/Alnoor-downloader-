@@ -91,7 +91,7 @@ final class Cards {
         title.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(title);
         TextView sub = Ui.label(a, t.state == Task.DONE
-                ? "Completed \u2022 " + Ui.size(t.size) + " \u2022 " + meta(t) : meta(t), 12, Ui.GREY, false);
+                ? "Completed \u2022 " + Ui.size(t.size) + "\n" + meta(t) : meta(t), 12, Ui.GREY, false);
         sub.setMaxLines(2);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(sub);

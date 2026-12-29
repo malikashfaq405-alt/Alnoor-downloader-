@@ -244,7 +244,7 @@ final class Browser {
         button.setSingleLine(false);                    // the longer labels must not be cut off
         button.setCompoundDrawablesWithIntrinsicBounds(R.drawable.i_download, 0, 0, 0);
         button.setCompoundDrawablePadding(Ui.dp(a, 8));
-        button.setPadding(Ui.dp(a, 18), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 12));
+        button.setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 30), Ui.dp(a, 12));
         button.setElevation(Ui.dp(a, 6));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
