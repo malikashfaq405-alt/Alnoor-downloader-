@@ -16,8 +16,11 @@ final class Cases {
             h.check(h.await(link, 240).state == Task.DONE, "warm-up download failed");
         } else if (name.startsWith("time_")) {
             boolean late = name.endsWith("late");
+            // "time_v..." presses a video quality; without it the menu's default (MP3) is downloaded.
+            String choose = !name.startsWith("time_v") ? null
+                    : late && name.contains("direct") ? "Original quality" : "720p";
             String link = s + (name.contains("hls") ? "/file/hls/master.m3u8" : "/file/big.mp4") + "?c=" + name + run;
-            h.press(link, late, name + run, null);
+            h.press(link, late, name + run, choose);
             h.saved(h.await(link, 240), name + ".bin");
         } else {
             throw new AssertionError("unknown case " + name);

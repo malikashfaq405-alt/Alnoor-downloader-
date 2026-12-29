@@ -6,6 +6,7 @@ python3 test/server.py media > results/server.log 2>&1 &
 sleep 2
 adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/*.apk
+adb logcat -G 16M
 adb logcat -c
 : > results/cases.txt
 for spec in "$@"; do
@@ -19,3 +20,5 @@ curl -s http://127.0.0.1:8000/__log > results/requests.json
 adb pull /sdcard/Android/data/com.alnoor.downloader/files results/files > /dev/null 2>&1 || true
 adb logcat -d > results/logcat.txt
 python3 test/report.py results media | tee results/report.txt
+echo "=== app timing and crashes"
+grep -E "AlnoorTiming|FATAL EXCEPTION|AndroidRuntime" results/logcat.txt | head -200 || true
