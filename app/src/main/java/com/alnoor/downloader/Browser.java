@@ -182,7 +182,7 @@ final class Browser {
         LinearLayout bar = Ui.row(a);
         bar.setBackgroundColor(Ui.WHITE);
         bar.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
-        bar.addView(Ui.tap(a, R.drawable.i_back, Ui.TEXT, new Runnable() {
+        bar.addView(Ui.tap(a, R.drawable.i_back, Ui.TEXT, "Back", new Runnable() {
             public void run() {
                 if (web.canGoBack()) web.goBack();
                 else a.goHome();
@@ -216,12 +216,12 @@ final class Browser {
             }
         });
         bar.addView(address, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1));
-        bar.addView(Ui.tap(a, R.drawable.i_refresh, Ui.TEXT, new Runnable() {
+        bar.addView(Ui.tap(a, R.drawable.i_refresh, Ui.TEXT, "Reload", new Runnable() {
             public void run() {
                 web.reload();
             }
         }));
-        bar.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, new Runnable() {
+        bar.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Close browser", new Runnable() {
             public void run() {
                 a.goHome();
             }
@@ -241,9 +241,10 @@ final class Browser {
             }
         });
         button.setTextSize(15);
+        button.setSingleLine(false);                    // the longer labels must not be cut off
         button.setCompoundDrawablesWithIntrinsicBounds(R.drawable.i_download, 0, 0, 0);
         button.setCompoundDrawablePadding(Ui.dp(a, 8));
-        button.setPadding(Ui.dp(a, 18), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 12));
+        button.setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 30), Ui.dp(a, 12));
         button.setElevation(Ui.dp(a, 6));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);

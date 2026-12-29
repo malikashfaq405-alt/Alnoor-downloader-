@@ -28,6 +28,8 @@ final class Task {
     volatile int state, percent;
     volatile String speed = "", amount = "";
     volatile Control control;       // only while queued or running
+    volatile long got, total;       // bytes received and expected (0 when unknown)
+    volatile long eta = -1;         // seconds left, -1 when unknown
     volatile boolean cancelled, again;   // again: resume once the old run has stopped
     volatile boolean live;          // a live stream being recorded
     volatile boolean userPaused;    // paused by hand: not restarted on its own
@@ -82,6 +84,8 @@ final class Task {
                 // The process was killed while this was running.
                 t.userPaused = o.optBoolean("userPaused");
                 t.startMs = o.optInt("startMs");
+                t.got = o.optLong("got");
+                t.total = o.optLong("total");
                 t.live = o.optBoolean("live");
                 if (t.state == RUNNING || t.state == SAVING || t.state == QUEUED) {
                     t.state = PAUSED;
@@ -109,7 +113,7 @@ final class Task {
                         .put("bitrate", t.bitrate).put("size", t.size).put("percent", t.percent)
                         .put("amount", t.amount).put("state", t.state).put("referer", t.referer)
                         .put("agent", t.agent).put("cookie", t.cookie).put("fixedName", t.fixedName)
-                        .put("userPaused", t.userPaused).put("startMs", t.startMs).put("live", t.live));
+                        .put("userPaused", t.userPaused).put("startMs", t.startMs).put("got", t.got).put("total", t.total).put("live", t.live));
             }
         } catch (Exception ignored) {
         }
