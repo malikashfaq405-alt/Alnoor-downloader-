@@ -95,6 +95,12 @@ final class Sheet {
     static void forVideo(final Activity a, final String url, String name, final String picture,
                          final Browser.Page from, final String only, Choice then) {
         final Sheet s = new Sheet(a, name, picture, then);
+        // Closed without pressing Download: the look-up is no longer needed.
+        s.dialog.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            public void onCancel(android.content.DialogInterface d) {
+                YtDl.cancelInfo(url);
+            }
+        });
         s.keepName = from != null && from.name != null;
         s.options(s.generic(only));
         s.note("Checking exact sizes... you can download right away.", Ui.GREY);

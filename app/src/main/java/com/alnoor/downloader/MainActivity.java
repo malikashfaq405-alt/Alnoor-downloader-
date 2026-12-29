@@ -101,7 +101,27 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
         YtDl.refreshInBackground(getApplicationContext());
+        recover();
         if (state == null) handleShare(getIntent());
+    }
+
+    /** Picks up downloads that were running when the app was closed, and clears leftovers. */
+    private void recover() {
+        final List<Task> all = Task.snapshot(this);
+        Collections.reverse(all);
+        for (Task t : all) if (t.interrupted) DownloadService.start(this, t);
+        new Thread() {
+            @Override
+            public void run() {
+                java.io.File[] folders = new java.io.File(getExternalFilesDir(null), "work").listFiles();
+                if (folders == null) return;
+                for (java.io.File f : folders) {
+                    if (f.getName().matches("\\d+") && Task.find(MainActivity.this, Long.parseLong(f.getName())) == null) {
+                        DownloadService.delete(f);
+                    }
+                }
+            }
+        }.start();
     }
 
     @Override
@@ -428,7 +448,12 @@ public class MainActivity extends Activity {
         Uri u = Uri.parse(link);
         if (String.valueOf(u.getHost()).contains("youtube.") && String.valueOf(u.getPath()).startsWith("/playlist")) {
             search(link);
-        } else download(link, "video", "");
+        } else {
+            // A plain file is named after itself; other links get their title from the site.
+            String path = String.valueOf(u.getPath());
+            boolean file = path.toLowerCase(Locale.US).matches(".*\\.(mp4|m4v|webm|mkv|mov|mp3|m4a)$");
+            download(link, file ? YtDl.titleOf(path) : "video", "");
+        }
     }
 
     private void search(String words) {
@@ -672,8 +697,13 @@ public class MainActivity extends Activity {
                                 // Newest goes on top of the list, so add backwards to keep the order.
                                 List<Task> tasks = new ArrayList<Task>();
                                 for (YouTube.Video v : picked) {
-                                    tasks.add(task("https://www.youtube.com/watch?v=" + v.id, v.title, v.image,
-                                            audio, height, bitrate, label));
+                                    String link = "https://www.youtube.com/watch?v=" + v.id;
+                                    Task old = Task.unfinished(MainActivity.this, link, audio, height, bitrate);
+                                    if (old != null) {                  // already in the list: just resume it
+                                        DownloadService.start(MainActivity.this, old);
+                                        continue;
+                                    }
+                                    tasks.add(task(link, v.title, v.image, audio, height, bitrate, label));
                                 }
                                 Collections.reverse(tasks);
                                 for (Task task : tasks) Task.add(MainActivity.this, task);
@@ -789,6 +819,13 @@ public class MainActivity extends Activity {
         Sheet.forVideo(this, link, title, image, from, filter == 2 ? "audio" : filter == 1 ? "video" : "",
                 new Sheet.Choice() {
                     public void on(boolean audio, int height, int bitrate, String label, String name, String picture) {
+                        Task old = Task.unfinished(MainActivity.this, link, audio, height, bitrate);
+                        if (old != null) {
+                            DownloadService.start(MainActivity.this, old);
+                            toast("This is already in your downloads");
+                            if (screen != BROWSER) openDownloads();
+                            return;
+                        }
                         Task t = task(link, name, picture, audio, height, bitrate, label);
                         if (from != null) {
                             t.referer = from.referer;
@@ -814,6 +851,7 @@ public class MainActivity extends Activity {
         t.height = height;
         t.bitrate = bitrate;
         t.quality = label;
+        t.pressed = android.os.SystemClock.elapsedRealtime();
         return t;
     }
 
@@ -1029,7 +1067,7 @@ public class MainActivity extends Activity {
         card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
 
         if (t.state == Task.DONE) {
-            info.addView(Ui.label(this, "Completed \u2022 " + Ui.size(t.size) + " \u2022 " + t.quality,
+            info.addView(Ui.label(this, "Completed \u2022 " + Ui.size(t.size) + " \u2022 " + t.quality + started(t),
                     11, Ui.GREY, false));
             card.addView(Ui.icon(this, R.drawable.i_check, Ui.GREEN),
                     new LinearLayout.LayoutParams(dp(24), dp(24)));
@@ -1076,8 +1114,8 @@ public class MainActivity extends Activity {
                 }
             });
         } else info.addView(Ui.label(this, status, 11, Ui.GREY, false));
-        info.addView(Ui.label(this, (t.amount.length() > 0 ? t.amount + " \u2022 " : "") + t.quality,
-                11, Ui.GREY, false));
+        info.addView(Ui.label(this, (t.amount.length() > 0 ? t.amount + " \u2022 " : "") + t.quality
+                + started(t), 11, Ui.GREY, false));
 
         if (marking) return card;
         if (t.state != Task.SAVING) {
@@ -1088,7 +1126,7 @@ public class MainActivity extends Activity {
             sign.setBackground(Ui.shape(this, active ? Ui.WHITE : Ui.DARK_GREEN, 17, active ? Ui.LINE : 0));
             sign.setPadding(dp(8), dp(8), dp(8), dp(8));
             toggle.addView(sign, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            toggle.addView(Ui.label(this, active ? "Pause" : "Resume", 10, Ui.GREY, false),
+            toggle.addView(Ui.label(this, active ? (t.live ? "Stop & Save" : "Pause") : "Resume", 10, Ui.GREY, false),
                     new LinearLayout.LayoutParams(-2, -2));
             Ui.click(toggle, new Runnable() {
                 public void run() {
@@ -1105,6 +1143,11 @@ public class MainActivity extends Activity {
             }
         }));
         return card;
+    }
+
+    /** The measured time from pressing Download to the first data. */
+    private static String started(Task t) {
+        return t.startMs > 0 ? String.format(Locale.US, " \u2022 started in %.1fs", t.startMs / 1000.0) : "";
     }
 
     private void cancel(final Task t) {
@@ -1222,9 +1265,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 3.5", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 3.6", new Runnable() {
             public void run() {
-                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.5")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Alnoor Downloader 3.6")
                         .setMessage("Uses yt-dlp through youtubedl-android. Free software under GPL-3.0, with no "
                                 + "warranty.\n\nDRM-protected content is not supported. Download only content "
                                 + "you have the right to save.")
