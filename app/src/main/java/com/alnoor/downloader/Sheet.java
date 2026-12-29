@@ -53,7 +53,7 @@ final class Sheet {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout sheet = Ui.column(a);
         GradientDrawable back = new GradientDrawable();
-        back.setColor(Ui.WHITE);
+        back.setColor(Ui.CARD);
         float r = Ui.dp(a, 18);
         back.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(back);
@@ -79,7 +79,7 @@ final class Sheet {
             }
         });
         start.setTextSize(15);
-        start.setBackground(Ui.shape(a, Ui.DARK_GREEN, 10, 0));
+        start.setBackground(Ui.shape(a, Ui.FILL, 10, 0));
         sheet.addView(start, new LinearLayout.LayoutParams(-1, Ui.dp(a, 48)));
         dialog.setContentView(sheet);
         Window w = dialog.getWindow();
@@ -87,6 +87,7 @@ final class Sheet {
         w.setGravity(Gravity.BOTTOM);
         w.setWindowAnimations(android.R.style.Animation_InputMethod);   // slides up
         dialog.show();
+        if (a instanceof MainActivity) ((MainActivity) a).track(dialog);
         w.setLayout(-1, (int) (a.getResources().getDisplayMetrics().heightPixels * 0.72f));
         heading.setText("Download Options - " + title);
     }
@@ -263,7 +264,7 @@ final class Sheet {
             t.setPadding(Ui.dp(a, 10), 0, 0, 0);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             final RadioButton radio = new RadioButton(a);
-            radio.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.DARK_GREEN));
+            radio.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
             radio.setClickable(false);
             radios.add(radio);
             row.addView(radio);

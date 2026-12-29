@@ -107,18 +107,18 @@ final class Library {
         saved = Ui.column(a);
         body.addView(saved);
         LinearLayout tabs = Ui.row(a);
-        tabs.setBackgroundColor(Ui.WHITE);
+        tabs.setBackgroundColor(Ui.CARD);
         String[] names = {"Videos (" + videos.size() + ")", "Audio (" + audios.size() + ")", "Playlists"};
         for (int i = 0; i < 3; i++) {
             final int index = i;
             LinearLayout cell = Ui.column(a);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView t = Ui.label(a, names[i], 13, i == tab ? Ui.DARK_GREEN : Ui.GREY, i == tab);
+            TextView t = Ui.label(a, names[i], 13, i == tab ? Ui.ACCENT : Ui.GREY, i == tab);
             t.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 8));
             t.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.addView(t, new LinearLayout.LayoutParams(-1, -2));
             View mark = new View(a);
-            mark.setBackgroundColor(i == tab ? Ui.DARK_GREEN : 0);
+            mark.setBackgroundColor(i == tab ? Ui.ACCENT : 0);
             cell.addView(mark, new LinearLayout.LayoutParams(Ui.dp(a, 92), Ui.dp(a, 2)));
             Ui.click(cell, new Runnable() {
                 public void run() {
@@ -188,7 +188,7 @@ final class Library {
         saved.setVisibility(expanded ? View.GONE : View.VISIBLE);
         if (open.isEmpty()) return;
         LinearLayout head = Ui.row(a);
-        head.setBackgroundColor(Ui.WHITE);
+        head.setBackgroundColor(Ui.CARD);
         head.setPadding(Ui.dp(a, 14), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
         TextView title = Ui.label(a, "Downloading (" + open.size() + ")  " + (expanded ? "\u25B4" : "\u25BE"),
                 15, Ui.TEXT, true);
@@ -225,7 +225,7 @@ final class Library {
         boolean video = item.mime != null && item.mime.startsWith("video");
         Ui.picture(a, video ? item.uri : "", picture);
         frame.addView(picture, new FrameLayout.LayoutParams(-1, -1));
-        ImageView play = Ui.icon(a, video ? R.drawable.i_play : R.drawable.i_music, Ui.WHITE);
+        ImageView play = Ui.icon(a, video ? R.drawable.i_play : R.drawable.i_music, Ui.ON);
         play.setBackground(Ui.shape(a, 0x99000000, 16, 0));
         play.setPadding(Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6));
         frame.addView(play, new FrameLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 30), Gravity.CENTER));

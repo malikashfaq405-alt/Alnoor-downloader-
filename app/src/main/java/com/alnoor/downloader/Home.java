@@ -43,10 +43,10 @@ final class Home {
         page.addView(a.header("Save videos and music"));
 
         LinearLayout top = Ui.column(a);
-        top.setBackgroundColor(Ui.WHITE);
+        top.setBackgroundColor(Ui.CARD);
         top.setPadding(dp(16), dp(4), dp(16), dp(12));
         LinearLayout field = Ui.row(a);
-        field.setBackground(Ui.shape(a, Ui.SURFACE, 10, Ui.LINE));
+        field.setBackground(Ui.shape(a, Ui.FIELD, 10, Ui.LINE));
         field.setPadding(dp(12), 0, 0, 0);
         field.addView(Ui.icon(a, R.drawable.i_search, Ui.GREY), new LinearLayout.LayoutParams(dp(20), dp(20)));
         input.setHint("Paste a link or search YouTube");
@@ -157,15 +157,15 @@ final class Home {
             tile.setPadding(0, dp(6), 0, dp(6));
             View mark;
             if (marks[i] == null) {
-                ImageView globe = Ui.icon(a, R.drawable.i_globe, Ui.DARK_GREEN);
+                ImageView globe = Ui.icon(a, R.drawable.i_globe, Ui.ACCENT);
                 globe.setPadding(dp(12), dp(12), dp(12), dp(12));
                 mark = globe;
             } else {
-                TextView letters = Ui.label(a, marks[i], 14, Ui.DARK_GREEN, true);
+                TextView letters = Ui.label(a, marks[i], 14, Ui.ACCENT, true);
                 letters.setGravity(Gravity.CENTER);
                 mark = letters;
             }
-            mark.setBackground(Ui.shape(a, Ui.WHITE, 12, Ui.LINE));
+            mark.setBackground(Ui.shape(a, Ui.CARD, 12, Ui.LINE));
             tile.addView(mark, new LinearLayout.LayoutParams(dp(48), dp(48)));
             TextView label = Ui.label(a, names[i], 11, Ui.GREY, false);
             label.setGravity(Gravity.CENTER);
@@ -256,7 +256,7 @@ final class Home {
         if (done.isEmpty()) {
             TextView none = Ui.label(a, "Finished downloads will appear here.", 13, Ui.GREY, false);
             none.setGravity(Gravity.CENTER);
-            none.setBackground(Ui.shape(a, Ui.WHITE, 12, Ui.LINE));
+            none.setBackground(Ui.shape(a, Ui.CARD, 12, Ui.LINE));
             none.setPadding(dp(12), dp(20), dp(12), dp(20));
             downloads.addView(none);
         }

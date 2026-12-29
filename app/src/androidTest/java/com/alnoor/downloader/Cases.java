@@ -15,7 +15,9 @@ final class Cases {
     static void run(final Harness h, String name, Bundle args) throws Exception {
         String s = Harness.SERVER;
         String run = args.getString("run", "a");
-        if (name.equals("ui")) {
+        if (name.startsWith("theme")) {
+            UiCases.theme(h, name, run);
+        } else if (name.equals("ui")) {
             UiCases.run(h);
         } else if (name.equals("warm")) {
             // First start: unpack the engine, let it update itself, then one download to fill its caches.
