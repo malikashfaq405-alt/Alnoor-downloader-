@@ -338,7 +338,7 @@ public class MainActivity extends Activity {
                 count.setBackground(Ui.shape(this, Ui.DANGER, 8, 0));
                 FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(16), dp(16),
                         Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-                p.leftMargin = dp(30);
+                p.leftMargin = dp(24);
                 top.addView(count, p);
             }
             item.addView(top, new LinearLayout.LayoutParams(-1, dp(30)));
@@ -644,11 +644,15 @@ public class MainActivity extends Activity {
     }
 
     private View selectionBar(final ScrollView scroll) {
+        LinearLayout panel = Ui.column(this);
+        panel.setBackgroundColor(Ui.CARD);
+        TextView count = Ui.label(this, chosen.size() + " selected", 13, Ui.TEXT, true);
+        count.setPadding(dp(12), dp(8), dp(12), 0);
+        panel.addView(count);
         LinearLayout bar = Ui.row(this);
+        bar.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Ui.CARD);
         bar.setPadding(dp(10), dp(8), dp(10), dp(8));
-        bar.addView(Ui.label(this, chosen.size() + " selected", 13, Ui.TEXT, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(Ui.button(this, "Number", false, new Runnable() {
             public void run() {
                 ask("How many videos? (1 - " + videos.size() + ")", "", new Text() {
@@ -702,7 +706,8 @@ public class MainActivity extends Activity {
                         });
             }
         }), Ui.wrap(this, 6));
-        return bar;
+        panel.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        return panel;
     }
 
     LinearLayout card() {

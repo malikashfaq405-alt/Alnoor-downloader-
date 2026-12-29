@@ -178,6 +178,7 @@ final class Browser {
     }
 
     View view() {
+        darkPages();
         LinearLayout page = Ui.column(a);
         LinearLayout bar = Ui.row(a);
         bar.setBackgroundColor(Ui.CARD);
@@ -253,6 +254,18 @@ final class Browser {
         page.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         refreshButton();
         return page;
+    }
+
+    /**
+     * Websites follow the app's theme. Newer WebViews do that from the activity theme alone; older ones
+     * need this call, made by reflection because the local check compiles against API 23.
+     */
+    private void darkPages() {
+        try {
+            WebSettings.class.getMethod("setForceDark", int.class)
+                    .invoke(web.getSettings(), Ui.dark ? 2 /* on */ : 0 /* off */);
+        } catch (Exception ignored) {
+        }
     }
 
     void open(String url) {
@@ -344,7 +357,7 @@ final class Browser {
         else if (playing != null && playing.length() > 0) text = "Download playing video";
         else if (!found.isEmpty()) text = "Download video (" + found.size() + ")";
         button.setVisibility(text == null ? View.GONE : View.VISIBLE);
-        if (text != null) button.setText(text);
+        if (text != null) button.setText(text + "\u00A0\u00A0");     // room for the last letter
     }
 
     private void pressed() {
