@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
-/** The Play tab: saved videos, saved audio and playlists. GPL-3.0. */
+/** The Library tab: saved videos, saved audio and playlists. GPL-3.0. */
 final class Library {
     private static final class Item {
         String uri, name, mime;
@@ -97,7 +97,7 @@ final class Library {
     View view() {
         final List<Item> videos = query(false), audios = query(true);
         LinearLayout page = Ui.column(a);
-        page.addView(a.header("Play / Library", true));
+        page.addView(a.header("Library"));
         scroller = new ScrollView(a);
         LinearLayout body = Ui.column(a);
         scroller.addView(body);
@@ -242,7 +242,7 @@ final class Library {
         texts.addView(title);
         texts.addView(Ui.label(a, Ui.size(item.size), 11, Ui.GREY, false));
         card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(Ui.tap(a, R.drawable.i_more, Ui.GREY, new Runnable() {
+        card.addView(Ui.tap(a, R.drawable.i_more, Ui.GREY, "More options", new Runnable() {
             public void run() {
                 menu(item);
             }
@@ -399,7 +399,7 @@ final class Library {
             LinearLayout card = a.card();
             card.addView(Ui.label(a, name + "  (" + lists().optJSONArray(name).length() + ")", 14, Ui.TEXT, true),
                     new LinearLayout.LayoutParams(0, -2, 1));
-            card.addView(Ui.tap(a, R.drawable.i_trash, Ui.GREY, new Runnable() {
+            card.addView(Ui.tap(a, R.drawable.i_trash, Ui.GREY, "Delete playlist", new Runnable() {
                 public void run() {
                     a.confirm("Delete playlist?", "The files stay on your phone.", new Runnable() {
                         public void run() {

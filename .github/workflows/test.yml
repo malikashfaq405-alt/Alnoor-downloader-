@@ -1,7 +1,7 @@
 name: Emulator tests
 on:
   push:
-    branches: [phase2, phase2-baseline]
+    branches: [phase2, phase2-baseline, phase3]
   workflow_dispatch:
 jobs:
   test:

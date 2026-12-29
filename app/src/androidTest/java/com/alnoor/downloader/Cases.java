@@ -15,7 +15,9 @@ final class Cases {
     static void run(final Harness h, String name, Bundle args) throws Exception {
         String s = Harness.SERVER;
         String run = args.getString("run", "a");
-        if (name.equals("warm")) {
+        if (name.equals("ui")) {
+            UiCases.run(h);
+        } else if (name.equals("warm")) {
             // First start: unpack the engine, let it update itself, then one download to fill its caches.
             SystemClock.sleep(90000);
             String link = s + "/file/hls/master.m3u8?warm=" + run;

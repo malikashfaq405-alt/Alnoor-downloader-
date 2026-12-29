@@ -140,10 +140,16 @@ final class Direct {
             }
             long now = System.currentTimeMillis(), have = sum();
             if (now - then >= 700) {
-                if (have >= previous) t.speed = Ui.size((have - previous) * 1000 / (now - then)) + "/s";
+                if (have >= previous) {
+                    long rate = (have - previous) * 1000 / (now - then);
+                    t.speed = Ui.size(rate) + "/s";
+                    t.eta = total > 0 && rate > 0 ? (total - have) / rate : -1;
+                }
                 previous = have;
                 then = now;
             }
+            t.got = have;
+            t.total = Math.max(total, 0);
             if (total > 0) {
                 t.percent = (int) (have * 100 / total);
                 t.amount = Ui.size(total);

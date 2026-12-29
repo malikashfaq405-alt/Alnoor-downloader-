@@ -26,9 +26,13 @@ final class Suggest {
     /**
      * The returned view is laid over the normal content and hides itself when it has nothing to show.
      */
-    static View attach(MainActivity a, EditText field, boolean alwaysRecent) {
-        return new Suggest(a, field, alwaysRecent).panel;
+    static View attach(MainActivity a, EditText field, boolean alwaysRecent, boolean typedOnly) {
+        Suggest s = new Suggest(a, field, alwaysRecent);
+        s.typedOnly = typedOnly;
+        return s.panel;
     }
+
+    private boolean typedOnly;
 
     private Suggest(MainActivity activity, EditText box, boolean always) {
         a = activity;
@@ -73,6 +77,10 @@ final class Suggest {
         if (pending != null) handler.removeCallbacks(pending);
         pending = null;
         if (typed.startsWith("http")) {
+            panel.setVisibility(View.GONE);
+            return;
+        }
+        if (typed.length() == 0 && typedOnly) {
             panel.setVisibility(View.GONE);
             return;
         }

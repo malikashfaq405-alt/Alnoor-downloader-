@@ -21,6 +21,9 @@ adb root > /dev/null && adb wait-for-device
 adb pull /sdcard/Android/data/com.alnoor.downloader/files results/files > /dev/null 2>&1 || true
 adb logcat -d > results/logcat.txt
 python3 test/report.py results media | tee results/report.txt
+echo "=== screenshots"
+grep "AlnoorShot" results/logcat.txt | sed 's/.*AlnoorShot: //' || true
+echo "=== end of screenshots"
 echo "=== app timing and crashes"
 grep -E "AlnoorTiming|FATAL EXCEPTION|AndroidRuntime" results/logcat.txt | grep -vE "com.android.commands|RuntimeInit|AndroidRuntime: (Using|Leaving|Shutting|NOTE|Calling)" | head -200 || true
 echo "=== server: drops and resumed ranges"

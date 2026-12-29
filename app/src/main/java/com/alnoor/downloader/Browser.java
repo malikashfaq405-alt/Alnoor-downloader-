@@ -182,7 +182,7 @@ final class Browser {
         LinearLayout bar = Ui.row(a);
         bar.setBackgroundColor(Ui.WHITE);
         bar.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
-        bar.addView(Ui.tap(a, R.drawable.i_back, Ui.TEXT, new Runnable() {
+        bar.addView(Ui.tap(a, R.drawable.i_back, Ui.TEXT, "Back", new Runnable() {
             public void run() {
                 if (web.canGoBack()) web.goBack();
                 else a.goHome();
@@ -216,12 +216,12 @@ final class Browser {
             }
         });
         bar.addView(address, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1));
-        bar.addView(Ui.tap(a, R.drawable.i_refresh, Ui.TEXT, new Runnable() {
+        bar.addView(Ui.tap(a, R.drawable.i_refresh, Ui.TEXT, "Reload", new Runnable() {
             public void run() {
                 web.reload();
             }
         }));
-        bar.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, new Runnable() {
+        bar.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Close browser", new Runnable() {
             public void run() {
                 a.goHome();
             }

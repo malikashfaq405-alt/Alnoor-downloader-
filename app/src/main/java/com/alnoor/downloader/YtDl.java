@@ -236,6 +236,16 @@ final class YtDl {
         if (cookie.length() > 0) r.addOption("--add-header", "Cookie:" + cookie);
     }
 
+    /** "12.34MiB" as a number of bytes. */
+    static long bytes(String size) {
+        Matcher m = Pattern.compile("([\\d.]+)([KMG]?)i?B").matcher(size);
+        if (!m.matches()) return 0;
+        double n = Double.parseDouble(m.group(1));
+        String unit = m.group(2);
+        return (long) (n * (unit.equals("G") ? 1L << 30 : unit.equals("M") ? 1L << 20
+                : unit.equals("K") ? 1L << 10 : 1));
+    }
+
     static String reason(Exception e) {
         String message = String.valueOf(e.getMessage());
         int at = message.lastIndexOf("ERROR:");
@@ -319,6 +329,8 @@ final class YtDl {
                     if (now > start) t.firstByte();
                     if (t.live && System.currentTimeMillis() - lastTime >= 1000) {
                         t.amount = Ui.size(now);
+                        t.got = now;
+                        t.total = 0;
                         t.speed = "Recording live  " + Ui.size((now - last) * 1000
                                 / (System.currentTimeMillis() - lastTime)) + "/s";
                         last = now;
@@ -345,6 +357,9 @@ final class YtDl {
                     } else if (m.find()) {
                         t.percent = (int) Float.parseFloat(m.group(1));
                         t.amount = m.group(2).replace("iB", "B");
+                        t.total = bytes(m.group(2));            // yt-dlp's estimate for this stream
+                        t.got = (long) (t.total * Float.parseFloat(m.group(1)) / 100);
+                        t.eta = eta == null || eta < 0 ? -1 : eta;
                         String speed = m.group(3) != null ? m.group(3).replace("iB", "B") : "";
                         t.speed = streams[0] > 1 ? "Audio  " + speed : speed;
                     } else if (line.startsWith("[download] Destination:")) {

@@ -1,10 +1,12 @@
 package com.alnoor.downloader;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadataRetriever;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
@@ -68,12 +70,45 @@ final class Ui {
     }
 
     static TextView button(Context c, String text, boolean filled, Runnable action) {
-        TextView b = label(c, text, 13, filled ? WHITE : TEXT, true);
+        TextView b = label(c, text, 14, filled ? WHITE : TEXT, true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
-        b.setBackground(shape(c, filled ? DARK_GREEN : WHITE, 20, filled ? 0 : LINE));
+        b.setSingleLine(true);
+        b.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
+        b.setMinHeight(dp(c, 44));
+        b.setBackground(shape(c, filled ? DARK_GREEN : WHITE, 10, filled ? 0 : LINE));
         click(b, action);
         return b;
+    }
+
+    /** A button without a box, for the actions on a card. */
+    static TextView text(Context c, String value, int color, Runnable action) {
+        TextView b = label(c, value, 13, color, true);
+        b.setGravity(Gravity.CENTER);
+        b.setMinWidth(dp(c, 72));
+        b.setMinHeight(dp(c, 48));
+        b.setPadding(dp(c, 12), 0, dp(c, 12), 0);
+        click(b, action);
+        return b;
+    }
+
+    static TextView chip(Context c, String value, boolean on, Runnable action) {
+        TextView b = label(c, value, 13, on ? DARK_GREEN : GREY, true);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(c, 40));
+        b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        b.setBackground(shape(c, on ? 0xFFE6F6F0 : WHITE, 10, on ? GREEN : LINE));
+        b.setSelected(on);
+        click(b, action);
+        return b;
+    }
+
+    /** A section heading, optionally with an action at its right. */
+    static LinearLayout section(Context c, String title, String action, Runnable then) {
+        LinearLayout row = row(c);
+        row.setMinimumHeight(dp(c, 48));
+        row.addView(label(c, title, 15, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
+        if (action != null) row.addView(text(c, action, DARK_GREEN, then));
+        return row;
     }
 
     static ImageView icon(Context c, int resource, int color) {
@@ -83,15 +118,20 @@ final class Ui {
         return v;
     }
 
-    static ImageView tap(Context c, int resource, int color, Runnable action) {
+    /** An icon button with a 48dp touch area and a name for screen readers. */
+    static ImageView tap(Context c, int resource, int color, String name, Runnable action) {
         ImageView v = icon(c, resource, color);
-        v.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
-        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)));
+        v.setPadding(dp(c, 13), dp(c, 13), dp(c, 13), dp(c, 13));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+        v.setContentDescription(name);
         click(v, action);
         return v;
     }
 
     static void click(View v, final Runnable action) {
+        // The same soft press feedback on everything that can be tapped.
+        v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x22138A63), null,
+                shape(v.getContext(), WHITE, 10, 0)));
         v.setOnClickListener(new View.OnClickListener() {
             public void onClick(View view) {
                 action.run();
