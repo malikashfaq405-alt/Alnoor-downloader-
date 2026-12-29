@@ -107,6 +107,24 @@ final class Cases {
             h.report("lengthMs", length);
             h.check(length > 29000 && length < 31500, "wrong length");
             h.check(t.size > 8500000, "pieces are missing: " + t.size);
+        } else if (name.startsWith("mp3") || name.equals("merge")) {
+            // "mp3": the menu's first choice. "merge": video and audio come separately, as on YouTube.
+            boolean audio = name.startsWith("mp3");
+            String link = s + (name.equals("merge") ? "/file/dash/index.mpd"
+                    : name.equals("mp3hls") ? "/file/hls/master.m3u8" : "/file/big.mp4") + "?c=" + name + run;
+            h.press(link, name.equals("merge"), null, audio ? "320kbps" : "720p");
+            Task t = h.await(link, 240);
+            h.saved(t, name + ".bin");
+            h.check(t.mime.equals(audio ? "audio/mpeg" : "video/mp4"), "wrong type " + t.mime);
+            h.check(video(h, t, MediaMetadataRetriever.METADATA_KEY_DURATION) > 28000, "too short");
+            if (!audio) {
+                MediaMetadataRetriever m = new MediaMetadataRetriever();
+                m.setDataSource(h.getTargetContext(), Uri.parse(t.uri));
+                h.check("yes".equals(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+                        && "yes".equals(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)),
+                        "sound or picture is missing");
+                m.release();
+            }
         } else if (name.equals("live")) {
             String link = s + "/live/index" + run + ".m3u8";
             h.press(link, false, null, "720p");
