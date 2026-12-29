@@ -7,8 +7,8 @@ android {
         applicationId 'com.alnoor.downloader'
         minSdk 29
         targetSdk 33
-        versionCode 10
-        versionName '3.5'
+        versionCode 11
+        versionName '3.6'
         testInstrumentationRunner 'com.alnoor.downloader.Harness'
     }
     signingConfigs {

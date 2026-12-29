@@ -97,7 +97,7 @@ class H(BaseHTTPRequestHandler):
                 sent += len(chunk)
                 note(sent=u.path, n=len(chunk))
                 if kind == 'slow':
-                    time.sleep(0.08)
+                    time.sleep(0.25)
 
     def live(self, rel):
         """A live playlist that grows by one 2-second segment every 2 seconds."""

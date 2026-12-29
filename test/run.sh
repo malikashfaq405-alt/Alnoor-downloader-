@@ -22,3 +22,12 @@ adb logcat -d > results/logcat.txt
 python3 test/report.py results media | tee results/report.txt
 echo "=== app timing and crashes"
 grep -E "AlnoorTiming|FATAL EXCEPTION|AndroidRuntime" results/logcat.txt | head -200 || true
+echo "=== server: drops and resumed ranges"
+python3 - <<'P'
+import json
+log = json.load(open('results/requests.json'))
+print('dropped transfers:', sum(1 for e in log if 'dropped' in e))
+for e in log:
+    if e.get('path', '').startswith('/slow/') and e.get('range') not in (None, 'bytes=0-'):
+        print(e['path'], e['range'])
+P

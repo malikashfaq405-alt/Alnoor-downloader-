@@ -2,6 +2,7 @@ package com.alnoor.downloader;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -15,6 +16,8 @@ final class Task {
 
     static final class Control {
         volatile boolean stop;
+        volatile boolean finish;    // a live recording: stop and keep what has arrived
+        volatile boolean wifi;      // stopped only because Wi-Fi went away: queue again
     }
 
     long id, size;
@@ -26,6 +29,25 @@ final class Task {
     volatile String speed = "", amount = "";
     volatile Control control;       // only while queued or running
     volatile boolean cancelled, again;   // again: resume once the old run has stopped
+    volatile boolean live;          // a live stream being recorded
+    volatile boolean userPaused;    // paused by hand: not restarted on its own
+    boolean interrupted;            // was running when the app was closed
+    volatile int direct;            // 1: fetched without yt-dlp, -1: needs yt-dlp
+    long pressed;                   // when Download was pressed, 0 once measured
+    volatile int startMs;           // press to first data
+    private volatile boolean answered;
+
+    void firstResponse() {
+        if (answered || pressed == 0) return;
+        answered = true;
+        android.util.Log.i("AlnoorTiming", "task " + id + " response " + (SystemClock.elapsedRealtime() - pressed));
+    }
+
+    void firstByte() {
+        if (startMs != 0 || pressed == 0) return;
+        startMs = (int) Math.max(1, SystemClock.elapsedRealtime() - pressed);
+        android.util.Log.i("AlnoorTiming", "task " + id + " first byte " + startMs);
+    }
 
     private static List<Task> all;
     private static long lastId;
@@ -58,7 +80,13 @@ final class Task {
                 t.amount = o.optString("amount");
                 t.state = o.optInt("state");
                 // The process was killed while this was running.
-                if (t.state == RUNNING || t.state == SAVING || t.state == QUEUED) t.state = PAUSED;
+                t.userPaused = o.optBoolean("userPaused");
+                t.startMs = o.optInt("startMs");
+                t.live = o.optBoolean("live");
+                if (t.state == RUNNING || t.state == SAVING || t.state == QUEUED) {
+                    t.state = PAUSED;
+                    t.interrupted = !t.userPaused;
+                }
                 all.add(t);
             }
         } catch (Exception ignored) {
@@ -80,7 +108,8 @@ final class Task {
                         .put("error", t.error).put("audioOnly", t.audioOnly).put("height", t.height)
                         .put("bitrate", t.bitrate).put("size", t.size).put("percent", t.percent)
                         .put("amount", t.amount).put("state", t.state).put("referer", t.referer)
-                        .put("agent", t.agent).put("cookie", t.cookie).put("fixedName", t.fixedName));
+                        .put("agent", t.agent).put("cookie", t.cookie).put("fixedName", t.fixedName)
+                        .put("userPaused", t.userPaused).put("startMs", t.startMs).put("live", t.live));
             }
         } catch (Exception ignored) {
         }
@@ -103,6 +132,15 @@ final class Task {
 
     static synchronized Task find(Context c, long id) {
         for (Task t : all(c)) if (t.id == id) return t;
+        return null;
+    }
+
+    /** An unfinished download of the same thing, so that it is not added twice. */
+    static synchronized Task unfinished(Context c, String url, boolean audio, int height, int bitrate) {
+        for (Task t : all(c)) {
+            if (t.state != DONE && t.url.equals(url) && t.audioOnly == audio
+                    && (audio ? t.bitrate == bitrate : t.height == height)) return t;
+        }
         return null;
     }
 
