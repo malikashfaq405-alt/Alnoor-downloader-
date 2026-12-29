@@ -1,0 +1,21 @@
+# Runs on the CI machine while the emulator is up.  usage: sh test/run.sh <case>...
+set -e
+mkdir -p results media
+sh test/media.sh media
+python3 test/server.py media > results/server.log 2>&1 &
+sleep 2
+adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
+adb install -r -g app/build/outputs/apk/androidTest/debug/*.apk
+adb logcat -c
+: > results/cases.txt
+for spec in "$@"; do
+  c=${spec%%:*}; n=${spec#*:}; [ "$n" = "$spec" ] && n=a
+  echo "=== $c $n" | tee -a results/cases.txt
+  adb shell am force-stop com.alnoor.downloader
+  timeout 600 adb shell am instrument -w -r -e case $c -e run $n \
+    com.alnoor.downloader.test/com.alnoor.downloader.Harness 2>&1 | grep -E "INSTRUMENTATION_RESULT|INSTRUMENTATION_CODE|crash|Error" | tee -a results/cases.txt || true
+done
+curl -s http://127.0.0.1:8000/__log > results/requests.json
+adb pull /sdcard/Android/data/com.alnoor.downloader/files results/files > /dev/null 2>&1 || true
+adb logcat -d > results/logcat.txt
+python3 test/report.py results media | tee results/report.txt
