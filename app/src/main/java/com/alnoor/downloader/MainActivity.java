@@ -848,7 +848,7 @@ public class MainActivity extends Activity {
 
     TextView pauseButton() {
         final boolean active = anyActive();
-        return Ui.button(this, active ? "\u23F8 Pause All" : "\u25B6 Resume All", !active, new Runnable() {
+        TextView button = Ui.button(this, active ? "Pause All" : "Resume All", !active, new Runnable() {
             public void run() {
                 List<Task> all = Task.snapshot(MainActivity.this);
                 Collections.reverse(all);       // oldest first
@@ -861,6 +861,16 @@ public class MainActivity extends Activity {
                 refreshTasks();
             }
         });
+        android.graphics.drawable.Drawable sign = getDrawable(active ? R.drawable.i_pause : R.drawable.i_play)
+                .mutate();
+        sign.setTint(active ? Ui.TEXT : Ui.WHITE);
+        sign.setBounds(0, 0, dp(18), dp(18));
+        button.setCompoundDrawables(sign, null, null, null);
+        button.setCompoundDrawablePadding(dp(8));
+        // Keep the icon next to the words on a wide button.
+        button.setGravity(Gravity.CENTER_VERTICAL);
+        button.setPadding(dp(16), 0, dp(16), 0);
+        return button;
     }
 
     void stopMarking() {
@@ -897,10 +907,11 @@ public class MainActivity extends Activity {
                 refreshTasks();
             }
         }), new LinearLayout.LayoutParams(0, -2, 1));
+        row.getChildAt(0).setPadding(dp(4), 0, dp(4), 0);
         LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(0, -2, 1);
         middle.leftMargin = dp(8);
         middle.rightMargin = dp(8);
-        TextView delete = Ui.button(this, "\uD83D\uDDD1 Delete (" + marked.size() + ")", true, new Runnable() {
+        TextView delete = Ui.button(this, "Delete (" + marked.size() + ")", true, new Runnable() {
             public void run() {
                 confirm("Delete " + marked.size() + " selected?", "Unfinished downloads are cancelled. "
                         + "Finished files stay on your phone.", new Runnable() {
@@ -912,8 +923,9 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        delete.setBackground(Ui.shape(this, Ui.RED, 20, 0));
+        delete.setBackground(Ui.shape(this, Ui.RED, 10, 0));
         row.addView(delete, middle);
+        delete.setPadding(dp(4), 0, dp(4), 0);
         row.addView(Ui.button(this, "Cancel", false, new Runnable() {
             public void run() {
                 stopMarking();

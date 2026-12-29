@@ -396,13 +396,32 @@ final class UiCases {
         });
         step("playlist_search", new Step() {
             public void run() throws Exception {
+                h.main(new Runnable() {
+                    public void run() {
+                        h.activity.goHome();
+                    }
+                });
+                type("");
                 click("=Playlists");
                 type("quran recitation");
                 click("=Search");
                 need("Playlist \u2022", 40);
                 SystemClock.sleep(2500);
                 shot("playlist_results");
-                click("=Back");
+                click("Playlist \u2022");
+                need("Select multiple", 120);
+                SystemClock.sleep(2500);
+                shot("playlist_videos");
+            }
+        });
+        step("all_videos_again", new Step() {
+            public void run() throws Exception {
+                h.main(new Runnable() {
+                    public void run() {
+                        h.activity.goHome();
+                    }
+                });
+                type("");
                 click("=All videos");
             }
         });

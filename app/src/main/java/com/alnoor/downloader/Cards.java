@@ -78,6 +78,11 @@ final class Cards {
         ImageView picture = new ImageView(a);
         Ui.picture(a, t.image.length() > 0 ? t.image : t.mime.startsWith("video") ? t.uri : "", picture);
         picture.setContentDescription("Thumbnail");
+        if (t.image.length() == 0 && !t.mime.startsWith("video")) {
+            picture.setImageResource(t.audioOnly ? R.drawable.i_music : R.drawable.i_playbox);
+            picture.setColorFilter(Ui.GREY);
+            picture.setScaleType(ImageView.ScaleType.CENTER);
+        }
         top.addView(picture, new LinearLayout.LayoutParams(dp(76), dp(52)));
         LinearLayout info = Ui.column(a);
         info.setPadding(dp(12), 0, dp(4), 0);
@@ -87,7 +92,7 @@ final class Cards {
         info.addView(title);
         TextView sub = Ui.label(a, t.state == Task.DONE
                 ? "Completed \u2022 " + Ui.size(t.size) + " \u2022 " + meta(t) : meta(t), 12, Ui.GREY, false);
-        sub.setSingleLine(true);
+        sub.setMaxLines(2);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(sub);
         top.addView(info, new LinearLayout.LayoutParams(0, -2, 1));

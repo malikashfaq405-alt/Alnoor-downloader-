@@ -241,6 +241,7 @@ final class Browser {
             }
         });
         button.setTextSize(15);
+        button.setSingleLine(false);                    // the longer labels must not be cut off
         button.setCompoundDrawablesWithIntrinsicBounds(R.drawable.i_download, 0, 0, 0);
         button.setCompoundDrawablePadding(Ui.dp(a, 8));
         button.setPadding(Ui.dp(a, 18), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 12));
