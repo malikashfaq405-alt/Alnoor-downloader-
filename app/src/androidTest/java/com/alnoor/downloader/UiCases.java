@@ -189,6 +189,284 @@ final class UiCases {
         }
     }
 
+    // ------------------------------------------------------------------ themes
+
+    static void theme(Harness h, String name, String run) throws Exception {
+        UiCases u = new UiCases(h);
+        if (name.equals("theme")) {
+            u.prepare();
+            u.walk("light", false);
+            u.walk("dark", true);
+        } else if (run.equals("dark")) {            // a new process: the saved choice must come back
+            u.step("restart_keeps_dark", u.looks(true, "restart_dark"));
+            u.step("choose_light", new Step() {
+                public void run() throws Exception {
+                    u.choose("Light Theme", false);
+                }
+            });
+        } else {
+            u.step("restart_keeps_light", u.looks(false, "restart_light"));
+            u.system();
+        }
+        h.check(u.failures.length() == 0, "failed steps:" + u.failures);
+    }
+
+    private Step looks(final boolean dark, final String picture) {
+        return new Step() {
+            public void run() throws Exception {
+                need("=Smart Paste", 10);
+                shot(picture);
+                brightness(picture, dark);
+            }
+        };
+    }
+
+    /** Looks at the real pixels of the front window: mostly dark, or mostly light. */
+    private void brightness(String what, boolean dark) {
+        SystemClock.sleep(600);
+        android.graphics.Rect r = new android.graphics.Rect();
+        h.getUiAutomation().getRootInActiveWindow().getBoundsInScreen(r);
+        Bitmap full = h.getUiAutomation().takeScreenshot();
+        r.intersect(0, 0, full.getWidth(), full.getHeight());
+        int[] seen = new int[400];
+        for (int i = 0; i < 400; i++) {
+            int c = full.getPixel(r.left + (i % 20) * (r.width() - 1) / 19, r.top + (i / 20) * (r.height() - 1) / 19);
+            seen[i] = (android.graphics.Color.red(c) * 3 + android.graphics.Color.green(c) * 6
+                    + android.graphics.Color.blue(c)) / 10;
+        }
+        java.util.Arrays.sort(seen);
+        int middle = seen[200];
+        h.report("brightness_" + what, middle);
+        if (dark ? middle > 70 : middle < 190) throw new AssertionError(what + " brightness " + middle);
+    }
+
+    private void choose(String theme, boolean dark) throws Exception {
+        click("=Settings tab");
+        need("Appearance", 10);
+        final MainActivity before = h.activity;
+        click(theme);
+        SystemClock.sleep(1000);
+        h.check(!before.isDestroyed() && !before.isFinishing(), "the app restarted");
+        need("Appearance", 10);                     // still on the same screen
+        brightness("settings_after_" + (dark ? "dark" : "light"), dark);
+    }
+
+    private void seen(String mode, boolean dark, String name) throws Exception {
+        shot(mode + "_" + name);
+        brightness(mode + "_" + name, dark);
+    }
+
+    private void home() {
+        h.main(new Runnable() {
+            public void run() {
+                h.activity.goHome();
+            }
+        });
+        SystemClock.sleep(500);
+    }
+
+    private void back() {
+        h.getUiAutomation().performGlobalAction(1);
+        SystemClock.sleep(700);
+    }
+
+    /** One finished and one paused download, so every kind of card is on screen. */
+    private void prepare() {
+        final String s = Harness.SERVER;
+        h.main(new Runnable() {
+            public void run() {
+                for (Task t : Task.snapshot(h.activity)) Task.remove(h.activity, t);
+                Task.save(h.activity);
+                Task.prefs(h.activity).edit().remove("recent").remove("theme").apply();
+                h.activity.goHome();
+                h.activity.redraw();
+            }
+        });
+        step("prepare", new Step() {
+            public void run() throws Exception {
+                String done = s + "/file/big.mp4?c=themedone";
+                h.press(done, false, null, "720p");
+                state(done, Task.DONE, 90);
+                String paused = s + "/slow/big.mp4?c=themeslow";
+                h.press(paused, false, null, "720p");
+                state(paused, Task.RUNNING, 30);
+                SystemClock.sleep(2000);
+                click("=Pause");
+                state(paused, Task.PAUSED, 20);
+                String failed = s + "/file/nothing.mp4?c=theme";
+                h.press(failed, false, null, "720p");
+                state(failed, Task.FAILED, 60);
+                h.main(new Runnable() {
+                    public void run() {
+                        Task.prefs(h.activity).edit().putString("recent", "funny cats\nnature").apply();
+                    }
+                });
+            }
+        });
+    }
+
+    private void walk(final String mode, final boolean dark) {
+        final String s = Harness.SERVER;
+        step(mode + "_choose", new Step() {
+            public void run() throws Exception {
+                choose(dark ? "Dark Theme" : "Light Theme", dark);
+                h.check(mode.equals(Task.prefs(h.getTargetContext()).getString("theme", "")), "not saved");
+                seen(mode, dark, "settings");
+            }
+        });
+        step(mode + "_home", new Step() {
+            public void run() throws Exception {
+                click("=Home tab");
+                need("=Smart Paste", 10);
+                SystemClock.sleep(1500);
+                seen(mode, dark, "home");
+                need("=Recent searches", 10);
+                seen(mode, dark, "home_lower");
+            }
+        });
+        step(mode + "_suggestions", new Step() {
+            public void run() throws Exception {
+                home();
+                type("nat");
+                SystemClock.sleep(3000);
+                seen(mode, dark, "suggestions");
+                type("");
+            }
+        });
+        step(mode + "_sheet", new Step() {
+            public void run() throws Exception {
+                home();
+                clipboard(s + "/file/big.mp4?c=themesheet" + mode);
+                click("=Smart Paste");
+                need("Download Now", 20);
+                SystemClock.sleep(2500);
+                seen(mode, dark, "sheet");
+                back();
+                type("");
+            }
+        });
+        step(mode + "_downloads", new Step() {
+            public void run() throws Exception {
+                click("=Downloads tab");
+                need("Downloaded (Completed)", 10);
+                seen(mode, dark, "downloads");
+                click("=More options");
+                need("=Copy link", 10);
+                seen(mode, dark, "menu");
+                back();
+                click("=Cancel");
+                need("YES", 10);
+                seen(mode, dark, "confirm");
+                click("NO");
+            }
+        });
+        step(mode + "_selecting", new Step() {
+            public void run() throws Exception {
+                act("=Thumbnail", AccessibilityNodeInfo.ACTION_LONG_CLICK);
+                need("1 selected", 10);
+                seen(mode, dark, "selecting");
+                click("=Cancel");
+            }
+        });
+        step(mode + "_library", new Step() {
+            public void run() throws Exception {
+                click("=Library tab");
+                need("Videos (", 10);
+                SystemClock.sleep(1500);
+                seen(mode, dark, "library");
+                click("=Playlists");
+                need("+ New playlist", 10);
+                click("+ New playlist");
+                need("=CANCEL", 10);
+                seen(mode, dark, "input_dialog");
+                click("=CANCEL");
+                click("Videos (");
+            }
+        });
+        step(mode + "_dialogs", new Step() {
+            public void run() throws Exception {
+                click("=Settings tab");
+                click("Max Simultaneous");
+                need("=5", 5);
+                seen(mode, dark, "choice_dialog");
+                back();
+                click("About Alnoor");
+                need("=OK", 10);
+                seen(mode, dark, "about_dialog");
+                click("=OK");
+            }
+        });
+        step(mode + "_browser", new Step() {
+            public void run() throws Exception {
+                h.main(new Runnable() {
+                    public void run() {
+                        h.activity.browse(Harness.SERVER + "/file/page.html");
+                    }
+                });
+                need("Download playing video", 40);
+                SystemClock.sleep(2000);
+                // The website itself follows the theme too, when it supports dark mode.
+                seen(mode, dark, "browser");
+                click("=Close browser");
+            }
+        });
+        step(mode + "_results", new Step() {
+            public void run() throws Exception {
+                home();
+                type("nature documentary");
+                click("=Search");
+                need("Select multiple", 60);
+                SystemClock.sleep(2500);
+                seen(mode, dark, "results");
+                click("Select multiple");
+                need("0 selected", 10);
+                seen(mode, dark, "results_selecting");
+                click("=Cancel");
+                click("=Back");
+            }
+        });
+    }
+
+    /** "System Default" must follow the phone both ways, on whatever screen is open. */
+    private void system() {
+        step("choose_system", new Step() {
+            public void run() throws Exception {
+                shell("cmd uimode night no");
+                SystemClock.sleep(2000);
+                click("=Settings tab");
+                click("System Default");
+                h.check("system".equals(Task.prefs(h.getTargetContext()).getString("theme", "")), "not saved");
+                brightness("system_phone_light", false);
+            }
+        });
+        for (final boolean dark : new boolean[]{true, false}) {
+            step("phone_turns_" + (dark ? "dark" : "light"), new Step() {
+                public void run() throws Exception {
+                    MainActivity before = h.activity;
+                    shell("cmd uimode night " + (dark ? "yes" : "no"));
+                    SystemClock.sleep(3000);
+                    h.check(!before.isDestroyed(), "the app restarted");
+                    need("Appearance", 10);
+                    seen("system", dark, "settings_" + (dark ? "dark" : "light"));
+                }
+            });
+        }
+        step("chosen_theme_ignores_phone", new Step() {
+            public void run() throws Exception {
+                click("Light Theme");
+                shell("cmd uimode night yes");
+                SystemClock.sleep(3000);
+                brightness("light_on_dark_phone", false);
+                click("System Default");
+                SystemClock.sleep(1000);
+                brightness("system_on_dark_phone", true);
+                shell("cmd uimode night no");
+                SystemClock.sleep(3000);
+                brightness("system_on_light_phone", false);
+            }
+        });
+    }
+
     private void all() {
         final String s = Harness.SERVER;
         final String slow = s + "/slow/big.mp4?c=ui";
@@ -356,7 +634,7 @@ final class UiCases {
                 need("Folder name", 10);
                 click("CANCEL");
                 click("About Alnoor");
-                need("Alnoor Downloader 4.0", 10);
+                need("Alnoor Downloader 4.1", 10);
                 click("=OK");
             }
         });

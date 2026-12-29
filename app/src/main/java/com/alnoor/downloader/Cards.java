@@ -57,7 +57,7 @@ final class Cards {
 
     View card(final Task t) {
         LinearLayout card = Ui.column(a);
-        card.setBackground(Ui.shape(a, Ui.WHITE, 12, Ui.LINE));
+        card.setBackground(Ui.shape(a, Ui.CARD, 12, Ui.LINE));
         card.setPadding(dp(12), dp(12), dp(8), dp(t.state == Task.DONE ? 12 : 6));
         card.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) {
@@ -69,7 +69,7 @@ final class Cards {
         LinearLayout top = Ui.row(a);
         if (a.marking) {
             CheckBox box = new CheckBox(a);
-            box.setButtonTintList(ColorStateList.valueOf(Ui.DARK_GREEN));
+            box.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
             box.setChecked(a.isMarked(t));
             box.setClickable(false);                    // the whole card is the button
             box.setFocusable(false);
@@ -108,7 +108,7 @@ final class Cards {
         }
         if (!a.marking) {
             if (t.state == Task.DONE) {
-                top.addView(Ui.tap(a, R.drawable.i_play, Ui.DARK_GREEN, "Play", new Runnable() {
+                top.addView(Ui.tap(a, R.drawable.i_play, Ui.ACCENT, "Play", new Runnable() {
                     public void run() {
                         a.open(t.uri, t.mime);
                     }
@@ -165,7 +165,7 @@ final class Cards {
         actions.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         if (t.state != Task.SAVING) {
             String word = t.state == Task.FAILED ? "Retry" : active ? (t.live ? "Stop & Save" : "Pause") : "Resume";
-            actions.addView(Ui.text(a, word, Ui.DARK_GREEN, new Runnable() {
+            actions.addView(Ui.text(a, word, Ui.ACCENT, new Runnable() {
                 public void run() {
                     if (active) DownloadService.pause(t);
                     else DownloadService.start(a, t);

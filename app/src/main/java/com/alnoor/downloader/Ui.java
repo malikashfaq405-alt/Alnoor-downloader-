@@ -2,6 +2,7 @@ package com.alnoor.downloader;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
@@ -29,8 +30,38 @@ import java.util.concurrent.Executors;
 
 /** Colours, small view builders and picture loading. GPL-3.0. */
 final class Ui {
-    static final int WHITE = 0xFFFFFFFF, SURFACE = 0xFFF5F7FA, TEXT = 0xFF1A202C, GREY = 0xFF6B7280;
-    static final int LINE = 0xFFE5E7EB, GREEN = 0xFF00B074, DARK_GREEN = 0xFF138A63, RED = 0xFFD93A3A;
+    // The colours of the theme in use; their values are in res/values/colors.xml.
+    static int CARD, SURFACE, FIELD, TEXT, GREY, LINE, GREEN, ACCENT;
+    static int FILL, RED, DANGER, ON, TINT, THUMB, RIPPLE;
+    static boolean dark;
+
+    /** "system" (the default), "light" or "dark". */
+    static String mode(Context c) {
+        return Task.prefs(c).getString("theme", "system");
+    }
+
+    /** Applies the chosen theme; call again whenever the choice or the phone's setting changes. */
+    static void theme(Context c) {
+        String mode = mode(c);
+        int night = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        dark = mode.equals("dark") || mode.equals("system") && night == Configuration.UI_MODE_NIGHT_YES;
+        c.setTheme(dark ? R.style.Dark : R.style.Light);
+        CARD = c.getColor(dark ? R.color.dark_card : R.color.light_card);
+        SURFACE = c.getColor(dark ? R.color.dark_surface : R.color.light_surface);
+        FIELD = c.getColor(dark ? R.color.dark_field : R.color.light_field);
+        TEXT = c.getColor(dark ? R.color.dark_text : R.color.light_text);
+        GREY = c.getColor(dark ? R.color.dark_grey : R.color.light_grey);
+        LINE = c.getColor(dark ? R.color.dark_line : R.color.light_line);
+        GREEN = c.getColor(dark ? R.color.dark_green : R.color.light_green);
+        ACCENT = c.getColor(dark ? R.color.dark_accent : R.color.light_accent);
+        FILL = c.getColor(dark ? R.color.dark_fill : R.color.light_fill);
+        RED = c.getColor(dark ? R.color.dark_danger_text : R.color.light_danger_text);
+        DANGER = c.getColor(dark ? R.color.dark_danger : R.color.light_danger);
+        ON = c.getColor(dark ? R.color.dark_on : R.color.light_on);
+        TINT = c.getColor(dark ? R.color.dark_tint : R.color.light_tint);
+        THUMB = c.getColor(dark ? R.color.dark_thumb : R.color.light_thumb);
+        RIPPLE = c.getColor(dark ? R.color.dark_ripple : R.color.light_ripple);
+    }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
@@ -70,12 +101,12 @@ final class Ui {
     }
 
     static TextView button(Context c, String text, boolean filled, Runnable action) {
-        TextView b = label(c, text, 14, filled ? WHITE : TEXT, true);
+        TextView b = label(c, text, 14, filled ? ON : TEXT, true);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
         b.setMinHeight(dp(c, 44));
-        b.setBackground(shape(c, filled ? DARK_GREEN : WHITE, 10, filled ? 0 : LINE));
+        b.setBackground(shape(c, filled ? FILL : CARD, 10, filled ? 0 : LINE));
         click(b, action);
         return b;
     }
@@ -92,11 +123,11 @@ final class Ui {
     }
 
     static TextView chip(Context c, String value, boolean on, Runnable action) {
-        TextView b = label(c, value, 13, on ? DARK_GREEN : GREY, true);
+        TextView b = label(c, value, 13, on ? ACCENT : GREY, true);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(c, 40));
         b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
-        b.setBackground(shape(c, on ? 0xFFE6F6F0 : WHITE, 10, on ? GREEN : LINE));
+        b.setBackground(shape(c, on ? TINT : CARD, 10, on ? GREEN : LINE));
         b.setSelected(on);
         click(b, action);
         return b;
@@ -107,7 +138,7 @@ final class Ui {
         LinearLayout row = row(c);
         row.setMinimumHeight(dp(c, 48));
         row.addView(label(c, title, 15, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
-        if (action != null) row.addView(text(c, action, DARK_GREEN, then));
+        if (action != null) row.addView(text(c, action, ACCENT, then));
         return row;
     }
 
@@ -130,8 +161,8 @@ final class Ui {
 
     static void click(View v, final Runnable action) {
         // The same soft press feedback on everything that can be tapped.
-        v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x22138A63), null,
-                shape(v.getContext(), WHITE, 10, 0)));
+        v.setForeground(new RippleDrawable(ColorStateList.valueOf(RIPPLE), null,
+                shape(v.getContext(), 0xFFFFFFFF /* mask */, 10, 0)));
         v.setOnClickListener(new View.OnClickListener() {
             public void onClick(View view) {
                 action.run();
@@ -172,7 +203,7 @@ final class Ui {
     /** Loads a web picture, or a frame of a saved video, into the view. */
     static void picture(final Context c, final String source, final ImageView into) {
         into.setTag(source);
-        into.setBackground(shape(c, 0xFFE9EDF2, 8, 0));
+        into.setBackground(shape(c, THUMB, 8, 0));
         into.setClipToOutline(true);
         into.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (source == null || source.length() == 0) return;

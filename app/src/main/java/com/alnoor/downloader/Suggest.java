@@ -39,7 +39,7 @@ final class Suggest {
         field = box;
         alwaysRecent = always;
         panel = new ScrollView(a);
-        panel.setBackgroundColor(Ui.WHITE);
+        panel.setBackgroundColor(Ui.CARD);
         list = Ui.column(a);
         panel.addView(list);
         field.addTextChangedListener(new TextWatcher() {
@@ -122,7 +122,7 @@ final class Suggest {
         for (String s : history) row(s, R.drawable.i_history);
         for (String s : suggestions) if (!history.contains(s)) row(s, R.drawable.i_search);
         if (typed.length() == 0 && !history.isEmpty()) {
-            TextView clear = Ui.label(a, "Clear recent searches", 12, Ui.DARK_GREEN, true);
+            TextView clear = Ui.label(a, "Clear recent searches", 12, Ui.ACCENT, true);
             clear.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
             Ui.click(clear, new Runnable() {
                 public void run() {

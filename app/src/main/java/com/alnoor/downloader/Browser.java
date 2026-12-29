@@ -180,7 +180,7 @@ final class Browser {
     View view() {
         LinearLayout page = Ui.column(a);
         LinearLayout bar = Ui.row(a);
-        bar.setBackgroundColor(Ui.WHITE);
+        bar.setBackgroundColor(Ui.CARD);
         bar.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
         bar.addView(Ui.tap(a, R.drawable.i_back, Ui.TEXT, "Back", new Runnable() {
             public void run() {
@@ -197,7 +197,7 @@ final class Browser {
         address.setSelectAllOnFocus(true);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        address.setBackground(Ui.shape(a, Ui.SURFACE, 10, Ui.LINE));
+        address.setBackground(Ui.shape(a, Ui.FIELD, 10, Ui.LINE));
         address.setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 10), 0);
         address.setText(web.getUrl());
         address.setOnEditorActionListener(new TextView.OnEditorActionListener() {

@@ -2,11 +2,14 @@ package com.alnoor.downloader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -24,6 +27,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -75,6 +79,7 @@ public class MainActivity extends Activity {
     boolean marking;                                        // choosing downloads to delete
     private final java.util.Set<Long> marked = new java.util.HashSet<Long>();
     private String signature = "";
+    private final List<Dialog> dialogs = new ArrayList<Dialog>();
 
     private final Runnable refresh = new Runnable() {
         public void run() {
@@ -90,22 +95,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        Ui.theme(this);                 // before anything is drawn
         super.onCreate(state);
         library = new Library(this);
         homeTab = new Home(this);
         cards = new Cards(this);
-        getWindow().setStatusBarColor(Ui.WHITE);
-        getWindow().setNavigationBarColor(Ui.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.SURFACE);
-        content = new FrameLayout(this);
-        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        nav = Ui.row(this);
-        nav.setBackgroundColor(Ui.WHITE);
-        nav.setElevation(dp(8));
-        root.addView(nav, new LinearLayout.LayoutParams(-1, dp(64)));
-        setContentView(root);
+        frame();
         show(state == null ? HOME : state.getInt("screen", HOME));
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -113,6 +108,55 @@ public class MainActivity extends Activity {
         YtDl.refreshInBackground(getApplicationContext());
         recover();
         if (state == null) handleShare(getIntent());
+    }
+
+    /** The fixed parts of the window: system bars, page area and bottom tabs, in the theme's colours. */
+    private void frame() {
+        getWindow().setBackgroundDrawable(new ColorDrawable(Ui.SURFACE));
+        getWindow().setStatusBarColor(Ui.CARD);
+        getWindow().setNavigationBarColor(Ui.CARD);
+        // Dark icons on the system bars in the light theme, light ones in the dark theme.
+        getWindow().getDecorView().setSystemUiVisibility(Ui.dark ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* LIGHT_NAVIGATION_BAR, API 26 */);
+        LinearLayout root = Ui.column(this);
+        root.setBackgroundColor(Ui.SURFACE);
+        content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        nav = Ui.row(this);
+        nav.setBackgroundColor(Ui.CARD);
+        nav.setElevation(dp(8));
+        root.addView(nav, new LinearLayout.LayoutParams(-1, dp(64)));
+        setContentView(root);
+    }
+
+    /** Redraws everything in the current theme, without restarting; the open screen stays. */
+    private void retheme() {
+        for (Dialog d : new ArrayList<Dialog>(dialogs)) if (d.isShowing()) d.cancel();     // old colours
+        dialogs.clear();
+        Ui.theme(this);
+        if (browser != null) browser.hide();
+        if (screen == HOME && input != null) typed = input.getText().toString();
+        input = null;
+        frame();
+        redraw();
+        if (screen == BROWSER) browser.show();
+    }
+
+    private void chooseTheme(String mode) {
+        Task.prefs(this).edit().putString("theme", mode).apply();
+        retheme();
+    }
+
+    /** Gives a dialog the theme's card colour and remembers it, so a theme change can close it. */
+    Dialog shown(Dialog d) {
+        d.getWindow().setBackgroundDrawable(new InsetDrawable(Ui.shape(this, Ui.CARD, 14, Ui.LINE), dp(16)));
+        track(d);
+        return d;
+    }
+
+    void track(Dialog d) {
+        for (int i = dialogs.size() - 1; i >= 0; i--) if (!dialogs.get(i).isShowing()) dialogs.remove(i);
+        dialogs.add(d);
     }
 
     /** Picks up downloads that were running when the app was closed, and clears leftovers. */
@@ -144,7 +188,10 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
-        if (screen != BROWSER) redraw();
+        int night = c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        boolean dark = night == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (Ui.mode(this).equals("system") && dark != Ui.dark) retheme();    // the phone changed
+        else if (screen != BROWSER) redraw();
     }
 
     @Override
@@ -277,18 +324,18 @@ public class MainActivity extends Activity {
         badge = unfinished();
         for (int i = 0; i < names.length; i++) {
             final int index = i;
-            int color = i == current ? Ui.DARK_GREEN : Ui.GREY;
+            int color = i == current ? Ui.ACCENT : Ui.GREY;
             LinearLayout item = Ui.column(this);
             item.setGravity(Gravity.CENTER);
             FrameLayout top = new FrameLayout(this);
             ImageView sign = Ui.icon(this, icons[i], color);
             sign.setPadding(0, dp(3), 0, dp(3));
-            if (i == current) sign.setBackground(Ui.shape(this, 0xFFE6F6F0, 14, 0));
+            if (i == current) sign.setBackground(Ui.shape(this, Ui.TINT, 14, 0));
             top.addView(sign, new FrameLayout.LayoutParams(dp(52), dp(28), Gravity.CENTER));
             if (i == 1 && badge > 0) {
-                TextView count = Ui.label(this, badge > 9 ? "9+" : String.valueOf(badge), 9, Ui.WHITE, true);
+                TextView count = Ui.label(this, badge > 9 ? "9+" : String.valueOf(badge), 9, Ui.ON, true);
                 count.setGravity(Gravity.CENTER);
-                count.setBackground(Ui.shape(this, Ui.RED, 8, 0));
+                count.setBackground(Ui.shape(this, Ui.DANGER, 8, 0));
                 FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(16), dp(16),
                         Gravity.CENTER_HORIZONTAL | Gravity.TOP);
                 p.leftMargin = dp(30);
@@ -313,7 +360,7 @@ public class MainActivity extends Activity {
 
     View header(String subtitle) {
         LinearLayout bar = Ui.row(this);
-        bar.setBackgroundColor(Ui.WHITE);
+        bar.setBackgroundColor(Ui.CARD);
         bar.setPadding(dp(16), dp(10), dp(16), dp(8));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.logo);
@@ -343,7 +390,7 @@ public class MainActivity extends Activity {
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(24), dp(40), dp(24), dp(24));
         ImageView picture = Ui.icon(this, icon, Ui.GREEN);
-        picture.setBackground(Ui.shape(this, 0x1A00B074, 44, 0));
+        picture.setBackground(Ui.shape(this, Ui.TINT, 44, 0));
         picture.setPadding(dp(22), dp(22), dp(22), dp(22));
         box.addView(picture, new LinearLayout.LayoutParams(dp(88), dp(88)));
         TextView t = Ui.label(this, text, 14, Ui.GREY, false);
@@ -504,7 +551,7 @@ public class MainActivity extends Activity {
     private View results() {
         LinearLayout page = Ui.column(this);
         LinearLayout bar = Ui.row(this);
-        bar.setBackgroundColor(Ui.WHITE);
+        bar.setBackgroundColor(Ui.CARD);
         bar.setPadding(dp(6), dp(8), dp(12), dp(8));
         bar.addView(Ui.tap(this, R.drawable.i_back, Ui.TEXT, "Back", new Runnable() {
             public void run() {
@@ -512,7 +559,7 @@ public class MainActivity extends Activity {
             }
         }));
         LinearLayout field = Ui.row(this);
-        field.setBackground(Ui.shape(this, Ui.SURFACE, 10, Ui.LINE));
+        field.setBackground(Ui.shape(this, Ui.FIELD, 10, Ui.LINE));
         field.setPadding(dp(8), 0, 0, 0);
         field.addView(Ui.icon(this, R.drawable.i_search, Ui.GREY), new LinearLayout.LayoutParams(dp(18), dp(18)));
         input = new EditText(this);
@@ -552,7 +599,7 @@ public class MainActivity extends Activity {
             return page;
         }
         if (!videos.isEmpty() && !selecting && !videos.get(0).playlist) {
-            TextView select = Ui.label(this, "Select multiple", 13, Ui.DARK_GREEN, true);
+            TextView select = Ui.label(this, "Select multiple", 13, Ui.ACCENT, true);
             select.setGravity(Gravity.RIGHT);
             select.setPadding(0, dp(8), dp(4), 0);
             Ui.click(select, new Runnable() {
@@ -598,7 +645,7 @@ public class MainActivity extends Activity {
 
     private View selectionBar(final ScrollView scroll) {
         LinearLayout bar = Ui.row(this);
-        bar.setBackgroundColor(Ui.WHITE);
+        bar.setBackgroundColor(Ui.CARD);
         bar.setPadding(dp(10), dp(8), dp(10), dp(8));
         bar.addView(Ui.label(this, chosen.size() + " selected", 13, Ui.TEXT, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
@@ -660,13 +707,13 @@ public class MainActivity extends Activity {
 
     LinearLayout card() {
         LinearLayout card = Ui.row(this);
-        card.setBackground(Ui.shape(this, Ui.WHITE, 12, Ui.LINE));
+        card.setBackground(Ui.shape(this, Ui.CARD, 12, Ui.LINE));
         card.setPadding(dp(8), dp(8), dp(8), dp(8));
         return card;
     }
 
     TextView durationBadge(String text) {
-        TextView t = Ui.label(this, text, 10, Ui.WHITE, true);
+        TextView t = Ui.label(this, text, 10, 0xFFFFFFFF, true);    // over a picture, in both themes
         t.setPadding(dp(4), 0, dp(4), 0);
         t.setBackground(Ui.shape(this, 0xCC000000, 4, 0));
         return t;
@@ -677,7 +724,7 @@ public class MainActivity extends Activity {
         if (v.playlist) return playlist(v, card);
         if (selecting) {
             CheckBox box = new CheckBox(this);
-            box.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.DARK_GREEN));
+            box.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
             box.setChecked(chosen.contains(v.id));
             box.setClickable(false);
             card.addView(box);
@@ -705,11 +752,11 @@ public class MainActivity extends Activity {
         if (!selecting) {
             LinearLayout get = Ui.column(this);
             get.setGravity(Gravity.CENTER_HORIZONTAL);
-            ImageView arrow = Ui.icon(this, R.drawable.i_download, Ui.WHITE);
-            arrow.setBackground(Ui.shape(this, Ui.DARK_GREEN, 17, 0));
+            ImageView arrow = Ui.icon(this, R.drawable.i_download, Ui.ON);
+            arrow.setBackground(Ui.shape(this, Ui.FILL, 17, 0));
             arrow.setPadding(dp(7), dp(7), dp(7), dp(7));
             get.addView(arrow, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            get.addView(Ui.label(this, "Download", 10, Ui.DARK_GREEN, false), new LinearLayout.LayoutParams(-2, -2));
+            get.addView(Ui.label(this, "Download", 10, Ui.ACCENT, false), new LinearLayout.LayoutParams(-2, -2));
             Ui.click(get, new Runnable() {
                 public void run() {
                     download("https://www.youtube.com/watch?v=" + v.id, v.title, v.image);
@@ -824,7 +871,7 @@ public class MainActivity extends Activity {
         page.addView(head);
         downloadCount = (TextView) ((LinearLayout) ((LinearLayout) head).getChildAt(1)).getChildAt(1);
         LinearLayout batch = Ui.row(this);
-        batch.setBackgroundColor(Ui.WHITE);
+        batch.setBackgroundColor(Ui.CARD);
         batch.setPadding(dp(16), dp(4), dp(16), dp(10));
         toggleSlot = new FrameLayout(this);
         batch.addView(toggleSlot, new LinearLayout.LayoutParams(0, -2, 1));
@@ -863,7 +910,7 @@ public class MainActivity extends Activity {
         });
         android.graphics.drawable.Drawable sign = getDrawable(active ? R.drawable.i_pause : R.drawable.i_play)
                 .mutate();
-        sign.setTint(active ? Ui.TEXT : Ui.WHITE);
+        sign.setTint(active ? Ui.TEXT : Ui.ON);
         sign.setBounds(0, 0, dp(18), dp(18));
         button.setCompoundDrawables(sign, null, null, null);
         button.setCompoundDrawablePadding(dp(8));
@@ -892,7 +939,7 @@ public class MainActivity extends Activity {
     /** Shown instead of the usual buttons while downloads are being chosen. */
     View markBar() {
         LinearLayout bar = Ui.column(this);
-        bar.setBackgroundColor(Ui.WHITE);
+        bar.setBackgroundColor(Ui.CARD);
         bar.setPadding(dp(12), dp(4), dp(12), dp(8));
         TextView count = Ui.label(this, marked.size() + " selected", 15, Ui.TEXT, true);
         count.setPadding(0, 0, 0, dp(6));
@@ -923,7 +970,7 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        delete.setBackground(Ui.shape(this, Ui.RED, 10, 0));
+        delete.setBackground(Ui.shape(this, Ui.DANGER, 10, 0));
         row.addView(delete, middle);
         delete.setPadding(dp(4), 0, dp(4), 0);
         row.addView(Ui.button(this, "Cancel", false, new Runnable() {
@@ -967,8 +1014,8 @@ public class MainActivity extends Activity {
         toggleSlot.setVisibility(marking || !open.isEmpty() ? View.VISIBLE : View.GONE);
         if (!Ui.online(this) && !open.isEmpty()) {
             TextView banner = Ui.label(this, "No Internet Connection. Please check your network and try again."
-                    + "  Tap to Retry", 13, Ui.WHITE, true);
-            banner.setBackground(Ui.shape(this, Ui.RED, 10, 0));
+                    + "  Tap to Retry", 13, Ui.ON, true);
+            banner.setBackground(Ui.shape(this, Ui.DANGER, 10, 0));
             banner.setPadding(dp(12), dp(10), dp(12), dp(10));
             Ui.click(banner, new Runnable() {
                 public void run() {
@@ -1035,15 +1082,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void open(AlertDialog d) {
+        d.show();
+        shown(d);
+    }
+
     void storageDenied() {
-        new AlertDialog.Builder(this).setTitle("Storage permission")
+        open(new AlertDialog.Builder(this).setTitle("Storage permission")
                 .setMessage("Alnoor Downloader needs storage permission to save downloads to your device.")
                 .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
                                 Uri.parse("package:" + getPackageName())));
                     }
-                }).setNegativeButton("Cancel", null).show();
+                }).setNegativeButton("Cancel", null).create());
     }
 
     // ------------------------------------------------------------------ settings
@@ -1056,6 +1108,11 @@ public class MainActivity extends Activity {
         list.setPadding(dp(16), dp(4), dp(16), dp(16));
         scroll.addView(list);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        list.addView(Ui.section(this, "Appearance", null, null));
+        appearance(list, "system", "System Default", "Follows your phone's setting");
+        appearance(list, "light", "Light Theme (White)", "White backgrounds, dark text");
+        appearance(list, "dark", "Dark Theme (Black)", "Black backgrounds, light text");
 
         list.addView(Ui.section(this, "Downloads", null, null));
         setting(list, "Max Simultaneous Downloads", String.valueOf(Task.prefs(this).getInt("max", 2)),
@@ -1134,14 +1191,31 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 4.0", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 4.1", new Runnable() {
             public void run() {
-                message("Alnoor Downloader 4.0", "Uses yt-dlp through youtubedl-android. Free software under "
+                message("Alnoor Downloader 4.1", "Uses yt-dlp through youtubedl-android. Free software under "
                         + "GPL-3.0, with no warranty.\n\nDRM-protected content is not supported. Download only "
                         + "content you have the right to save.");
             }
         });
         return page;
+    }
+
+    private void appearance(LinearLayout list, final String mode, String title, String value) {
+        final boolean on = Ui.mode(this).equals(mode);
+        LinearLayout row = setting(list, title, value, new Runnable() {
+            public void run() {
+                if (!on) chooseTheme(mode);
+            }
+        });
+        RadioButton radio = new RadioButton(this);
+        radio.setButtonTintList(android.content.res.ColorStateList.valueOf(on ? Ui.ACCENT : Ui.GREY));
+        radio.setChecked(on);
+        radio.setClickable(false);                  // the whole row is the button
+        radio.setFocusable(false);
+        row.removeViewAt(row.getChildCount() - 1);
+        row.addView(radio);
+        row.setContentDescription(title + (on ? ", selected" : ""));
     }
 
     private LinearLayout setting(LinearLayout list, String title, String value, Runnable action) {
@@ -1168,33 +1242,33 @@ public class MainActivity extends Activity {
         final EditText field = new EditText(this);
         field.setInputType(type);
         field.setText(value);
-        new AlertDialog.Builder(this).setTitle(title).setView(field)
+        open(new AlertDialog.Builder(this).setTitle(title).setView(field)
                 .setPositiveButton("OK", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         done.on(field.getText().toString().trim());
                     }
-                }).setNegativeButton("Cancel", null).show();
+                }).setNegativeButton("Cancel", null).create());
     }
 
     void choose(String title, String[] items, final Pick pick) {
-        new AlertDialog.Builder(this).setTitle(title).setItems(items, new DialogInterface.OnClickListener() {
+        open(new AlertDialog.Builder(this).setTitle(title).setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int which) {
                 pick.on(which);
             }
-        }).show();
+        }).create());
     }
 
     void message(String title, String text) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
+        open(new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).create());
     }
 
     void confirm(String title, String text, final Runnable yes) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(text)
+        open(new AlertDialog.Builder(this).setTitle(title).setMessage(text)
                 .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         yes.run();
                     }
-                }).setNegativeButton("No", null).show();
+                }).setNegativeButton("No", null).create());
     }
 
     String clipboard() {

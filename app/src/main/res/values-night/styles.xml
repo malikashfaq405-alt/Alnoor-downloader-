@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Start" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/dark_accent</item>
+        <item name="android:colorPrimary">@color/dark_card</item>
+        <item name="android:colorBackground">@color/dark_surface</item>
+        <item name="android:colorBackgroundFloating">@color/dark_card</item>
+        <item name="android:textColorPrimary">@color/dark_text</item>
+        <item name="android:textColorSecondary">@color/dark_grey</item>
+        <item name="android:textColorHint">@color/dark_grey</item>
+        <item name="android:windowBackground">@color/dark_surface</item>
+        <item name="android:statusBarColor">@color/dark_card</item>
+    </style>
+</resources>
