@@ -766,6 +766,7 @@ public class MainActivity extends Activity {
     }
 
     void download(String url, String title, String image, final Browser.Page from) {
+        if (isFinishing() || isDestroyed()) return;     // nothing to show the options on
         if (!Ui.online(this)) {
             toast("No Internet Connection. Please check your network and try again.");
             return;

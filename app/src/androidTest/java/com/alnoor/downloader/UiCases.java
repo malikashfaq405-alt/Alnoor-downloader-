@@ -42,8 +42,12 @@ final class UiCases {
             h.report("ui_" + name, "FAIL " + t);
             try {
                 shot("fail_" + name);
-                h.getUiAutomation().performGlobalAction(1 /* back: close any dialog */);
-                SystemClock.sleep(600);
+                // Close a menu or dialog that was left open, but never leave the app.
+                if (see("Download Now") != null || see("=OK") != null || see("=CANCEL") != null
+                        || see("=Copy link") != null) {
+                    h.getUiAutomation().performGlobalAction(1 /* back */);
+                    SystemClock.sleep(600);
+                }
             } catch (Exception ignored) {
             }
         }
@@ -224,7 +228,7 @@ final class UiCases {
                 click("=Smart Paste");
                 need("Download Now", 20);
                 shot("sheet");
-                click("720p HD");
+                click(see("720p HD") != null ? "720p HD" : "Original quality");
                 click("Download Now");
                 need(" of ", 30);
                 need(" left", 30);

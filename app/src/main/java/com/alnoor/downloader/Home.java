@@ -136,7 +136,7 @@ final class Home {
             }
         }));
         body.addView(Ui.section(a, "Download options", null, null));
-        body.addView(chips(input, new String[]{"Video & audio", "Video only", "Audio only"}, a.filter,
+        body.addView(chips(input, new String[]{"All", "Video", "Audio"}, a.filter,
                 new MainActivity.Pick() {
                     public void on(int which) {
                         a.filter = which;

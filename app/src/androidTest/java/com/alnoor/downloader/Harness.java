@@ -86,6 +86,8 @@ public class Harness extends Instrumentation {
         }
         if (choose != null) {
             AccessibilityNodeInfo option = find(choose);
+            // A plain file has one video choice once its details are known.
+            if (option == null && choose.endsWith("p")) option = find("Original quality");
             check(option != null, "no option " + choose);
             while (option != null && !option.isClickable()) option = option.getParent();
             option.performAction(AccessibilityNodeInfo.ACTION_CLICK);
