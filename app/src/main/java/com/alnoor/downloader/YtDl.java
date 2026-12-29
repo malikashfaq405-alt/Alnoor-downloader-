@@ -407,7 +407,9 @@ final class YtDl {
         String name = new File(path).getName();
         int dot = name.lastIndexOf('.');
         if (dot > 0) name = name.substring(0, dot);
-        return name.replaceAll("\\.(f[\\w-]+|live)$", "");
+        name = name.replaceAll("\\.(f[\\w-]+|live)$", "");
+        // A live stream's title can end up with its start time twice.
+        return name.replaceAll("( \\d{4}-\\d\\d-\\d\\d \\d\\d_\\d\\d)\\1$", "$1");
     }
 
     private static long size(File folder) {

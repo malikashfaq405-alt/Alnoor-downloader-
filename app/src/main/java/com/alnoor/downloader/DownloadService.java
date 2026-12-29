@@ -265,7 +265,7 @@ public class DownloadService extends Service {
         String name = output.getName();
         int dot = name.lastIndexOf('.');
         String extension = dot > 0 ? name.substring(dot).toLowerCase(Locale.US) : ".mp4";
-        if (dot > 0) t.title = name.substring(0, dot).replaceAll("\\.live$", "");
+        if (dot > 0) t.title = YtDl.titleOf(name);
         String mime = mime(extension);
         t.size = output.length();
         Uri uri = publish(t, output, t.title + extension, mime);

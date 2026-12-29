@@ -17,11 +17,12 @@ for spec in "$@"; do
     com.alnoor.downloader.test/com.alnoor.downloader.Harness 2>&1 | grep -E "INSTRUMENTATION_RESULT|INSTRUMENTATION_CODE|crash|Error" | tee -a results/cases.txt || true
 done
 curl -s http://127.0.0.1:8000/__log > results/requests.json
+adb root > /dev/null && adb wait-for-device
 adb pull /sdcard/Android/data/com.alnoor.downloader/files results/files > /dev/null 2>&1 || true
 adb logcat -d > results/logcat.txt
 python3 test/report.py results media | tee results/report.txt
 echo "=== app timing and crashes"
-grep -E "AlnoorTiming|FATAL EXCEPTION|AndroidRuntime" results/logcat.txt | head -200 || true
+grep -E "AlnoorTiming|FATAL EXCEPTION|AndroidRuntime" results/logcat.txt | grep -vE "com.android.commands|RuntimeInit|AndroidRuntime: (Using|Leaving|Shutting|NOTE|Calling)" | head -200 || true
 echo "=== server: drops and resumed ranges"
 python3 - <<'P'
 import json

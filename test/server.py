@@ -82,7 +82,9 @@ class H(BaseHTTPRequestHandler):
             while left:
                 chunk = f.read(min(65536, left))
                 # "drop": the first few larger transfers of a file are cut off part way.
-                if kind == 'drop' and left > 1000000 and sent > 700000 and DROPPED.get(rel, 0) < 3:
+                # Video pieces are small, so they are cut earlier.
+                least, after = (200000, 100000) if rel.endswith('.ts') else (1000000, 700000)
+                if kind == 'drop' and left > least and sent > after and DROPPED.get(rel, 0) < (1 if rel.endswith('.ts') else 3):
                     DROPPED[rel] = DROPPED.get(rel, 0) + 1
                     note(dropped=rel)
                     self.close_connection = True

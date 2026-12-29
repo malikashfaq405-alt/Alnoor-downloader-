@@ -85,6 +85,28 @@ final class Cases {
             int got = video(h, t, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
             h.check(String.valueOf(got).equals(height), "asked for " + height + ", got " + got);
             h.check(video(h, t, MediaMetadataRetriever.METADATA_KEY_DURATION) > 28000, "video is too short");
+        } else if (name.equals("hlspause") || name.equals("hlsdrop")) {
+            boolean pause = name.equals("hlspause");
+            String link = s + (pause ? "/slow/" : "/drop/") + "hls/master.m3u8?c=" + name + run;
+            h.press(link, false, null, "720p");
+            if (pause) {
+                final Task t = part(h, link, 20);
+                h.main(new Runnable() {
+                    public void run() {
+                        DownloadService.pause(t);
+                    }
+                });
+                SystemClock.sleep(4000);
+                h.check(t.state == Task.PAUSED, "not paused, state " + t.state);
+                h.report("pausedAt", t.percent);
+                resume(h, t);
+            }
+            Task t = h.await(link, 240);
+            h.saved(t, name + ".bin");
+            int length = video(h, t, MediaMetadataRetriever.METADATA_KEY_DURATION);
+            h.report("lengthMs", length);
+            h.check(length > 29000 && length < 31500, "wrong length");
+            h.check(t.size > 8500000, "pieces are missing: " + t.size);
         } else if (name.equals("live")) {
             String link = s + "/live/index" + run + ".m3u8";
             h.press(link, false, null, "720p");
@@ -109,6 +131,7 @@ final class Cases {
             int length = video(h, t, MediaMetadataRetriever.METADATA_KEY_DURATION);
             h.report("recordedMs", length);
             h.check(length > 6000, "recording too short");
+            h.check(!t.title.matches(".*( \\d{4}-\\d\\d-\\d\\d \\d\\d_\\d\\d){2}"), "date twice in title");
         } else if (name.equals("missing")) {
             String link = s + "/file/nothing.mp4?c=" + run;
             h.press(link, false, null, "720p");
