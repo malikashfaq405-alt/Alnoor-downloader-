@@ -10,7 +10,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [perf, robust]
+        include:
+          - { part: perf, device: '' }
+          - { part: cases, device: '' }
+          - { part: monkey, device: '' }
+          - { part: screen-small, device: 'Nexus S' }
+          - { part: screen-tablet, device: '10.1in WXGA (Tablet)' }
+          - { part: screen-bigfont, device: '' }
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +42,7 @@ jobs:
           mkdir -p base/signing && cp signing/debug.keystore base/signing/
           python3 test/baseline.py base
           gradle --no-daemon -p base -PtestAbi assembleRelease assembleReleaseAndroidTest
-      - if: matrix.part == 'robust'
+      - if: matrix.part == 'cases'
         run: |
           gradle --no-daemon lintRelease || echo "lint reported errors"
           python3 - <<'P'
@@ -54,9 +60,10 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
+          profile: ${{ matrix.device }}
           arch: x86_64
           target: google_apis
           disk-size: 8192M
           ram-size: 3072M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: python3 test/${{ matrix.part }}.py media
+          script: python3 test/${{ matrix.part == 'perf' && 'perf.py media' || format('robust.py media {0}', matrix.part) }}

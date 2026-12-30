@@ -51,6 +51,10 @@ def large(version, tag):
         time.sleep(2)
     else:
         failed.append(version + ' large download did not finish')
+        print(sh('ls -l /sdcard/Movies/AlnoorDownloader/'))
+        sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1')
+        print('on screen:', re.findall(r'text="([^"]+)"', sh('cat /sdcard/ui.xml')))
+        print(sh("logcat -d | grep -iE 'alnoor|UNIQUE|FATAL|space' | tail -30"))
     log = json.loads(get('/__log'))
     start = next(i for i, e in enumerate(log) if e.get('mark') == 'large_' + tag)
     sent = [e for e in log[start:] if e.get('sent') == '/file/large.mp4']

@@ -35,3 +35,6 @@ for e in log:
     if e.get('path', '').startswith('/slow/') and e.get('range') not in (None, 'bytes=0-'):
         print(e['path'], e['range'])
 P
+echo "=== summary"
+echo "PASSED $(grep -c 'result=PASS' results/cases.txt)"
+grep -B3 'result=FAIL' results/cases.txt | grep -E '^===|result=FAIL' | cut -c1-200 || echo "no failed case"

@@ -4,7 +4,11 @@ import glob, re, subprocess, time, urllib.request
 APP = 'com.alnoor.downloader'
 
 def run(*command, timeout=900):
-    return subprocess.run(command, capture_output=True, text=True, timeout=timeout).stdout
+    try:
+        return subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        print('timed out: ' + ' '.join(command)[:200], flush=True)
+        return ''
 
 def sh(command, timeout=900):
     return run('adb', 'shell', command, timeout=timeout).strip()

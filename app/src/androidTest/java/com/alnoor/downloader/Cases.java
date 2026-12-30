@@ -216,7 +216,30 @@ final class Cases {
             h.report("most_at_once", most);
             h.check(most == 3, "limit 3, saw " + most);
             String want = serverSum("big.mp4");
+            java.util.Set<String> places = new java.util.HashSet<String>();
+            for (String link : links) places.add(h.task(link).uri);
+            h.report("separate_files", places.size());
+            h.check(places.size() == 6, "two downloads share a file: " + places.size());
             for (String link : links) h.check(digest(h, h.task(link).uri).equals(want), "damaged " + link);
+        } else if (name.equals("samename")) {
+            // Small files with one name that finish together: each must stay a file of its own.
+            Task.prefs(h.getTargetContext()).edit().putInt("max", 5).commit();
+            for (int round = 0; round < 4; round++) {
+                String[] links = new String[5];
+                for (int i = 0; i < 5; i++) links[i] = s + "/file/big.mp4?c=same" + round + "_" + i + run;
+                final String[] all = links;
+                for (String link : all) h.press(link, false, null, "720p");
+                java.util.Set<String> places = new java.util.HashSet<String>();
+                for (String link : all) {
+                    Task t = h.await(link, 300);
+                    h.check(t.state == Task.DONE, "failed: " + t.error);
+                    places.add(t.uri);
+                }
+                h.check(places.size() == 5, "round " + round + ": only " + places.size() + " separate files");
+                String want = serverSum("big.mp4");
+                for (String link : all) h.check(digest(h, h.task(link).uri).equals(want), "damaged " + link);
+            }
+            Task.prefs(h.getTargetContext()).edit().putInt("max", 2).commit();
         } else if (name.equals("retry")) {
             // The server answers "busy" twice; nothing is pressed again.
             String link = s + "/flaky/big.mp4?c=retry" + run;
