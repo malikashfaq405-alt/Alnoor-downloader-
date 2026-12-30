@@ -11,12 +11,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: perf, device: '' }
-          - { part: cases, device: '' }
-          - { part: monkey, device: '' }
-          - { part: screen-small, device: 'Nexus S' }
-          - { part: screen-tablet, device: '10.1in WXGA (Tablet)' }
-          - { part: screen-bigfont, device: '' }
+          - { part: perf, device: '', api: 34 }
+          - { part: cases, device: '', api: 34 }
+          - { part: monkey, device: '', api: 34 }
+          - { part: screen-small, device: 'Nexus S', api: 34 }
+          - { part: screen-tablet, device: '10.1in WXGA (Tablet)', api: 30 }
+          - { part: screen-bigfont, device: '', api: 34 }
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
       - run: mkdir -p results media && sh test/media.sh media
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           profile: ${{ matrix.device }}
           arch: x86_64
           target: google_apis

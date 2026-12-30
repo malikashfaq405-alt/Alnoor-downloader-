@@ -37,6 +37,7 @@ def large(version, tag):
     sh('am force-stop ' + APP)
     sh("am start -W -n %s/.MainActivity -a android.intent.action.SEND -t text/plain "
        "--es android.intent.extra.TEXT '%s'" % (APP, link))
+    time.sleep(6)
     tap('720p|Original quality')
     get('/__mark?name=large_' + tag)
     tap('Download Now')
