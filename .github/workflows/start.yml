@@ -23,14 +23,10 @@ jobs:
           keytool -genkeypair -keystore signing/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Test"
       - run: |
-          gradle --no-daemon -PtestAbi assembleRelease
-          cp app/build/outputs/apk/release/app-x86_64-release.apk /tmp/new.apk
+          python3 test/variants.py
           mkdir -p base/signing && cp signing/debug.keystore base/signing/ && python3 test/baseline.py base
           gradle --no-daemon -p base -PtestAbi assembleRelease
           cp base/app/build/outputs/apk/release/app-x86_64-release.apk /tmp/old.apk
-          sed -i 's/v.setForeground(new RippleDrawable/if (false) v.setForeground(new RippleDrawable/' app/src/main/java/com/alnoor/downloader/Ui.java
-          gradle --no-daemon -PtestAbi assembleRelease
-          cp app/build/outputs/apk/release/app-x86_64-release.apk /tmp/noripple.apk
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

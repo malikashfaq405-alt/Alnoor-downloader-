@@ -1,9 +1,9 @@
-for apk in old new noripple; do
+for apk in old new nobackground oldtheme emptyhome noheader; do
   adb uninstall com.alnoor.downloader >/dev/null 2>&1
   adb install -r -g /tmp/$apk.apk >/dev/null
   adb shell am start -W -n com.alnoor.downloader/.MainActivity >/dev/null
   sleep 60
-  for mode in as-launched after-a-touch; do
+  for mode in as-launched; do
     out=""
     for i in 1 2 3 4 5 6 7; do
       adb shell am force-stop com.alnoor.downloader; sleep 3
