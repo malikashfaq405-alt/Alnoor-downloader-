@@ -6,6 +6,7 @@ python3 test/server.py media > results/server.log 2>&1 &
 sleep 2
 adb install -r -g app/build/outputs/apk/release/app-x86_64-release.apk
 adb install -r -g app/build/outputs/apk/androidTest/release/*.apk
+adb shell settings put global hide_error_dialogs 1   # a busy emulator's own "not responding" boxes hide the app
 adb logcat -G 16M
 adb logcat -c
 : > results/cases.txt
