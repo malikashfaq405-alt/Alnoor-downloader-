@@ -342,6 +342,7 @@ public class MainActivity extends Activity {
             TextView name = Ui.label(this, names[i], 11, color, i == current);
             name.setGravity(Gravity.CENTER);
             name.setSingleLine(true);
+            Ui.cap(name, 12);
             item.addView(name, new LinearLayout.LayoutParams(-1, -2));
             item.setContentDescription(names[i] + " tab");
             Ui.click(item, new Runnable() {

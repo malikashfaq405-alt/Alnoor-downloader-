@@ -54,6 +54,7 @@ final class Home {
         input.setTextColor(Ui.TEXT);
         input.setTextSize(14);
         input.setSingleLine(true);
+        Ui.cap(input, 15);
         input.setBackgroundColor(0);
         input.setPadding(dp(10), 0, 0, 0);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -95,6 +96,8 @@ final class Home {
         paste.setCompoundDrawablesWithIntrinsicBounds(R.drawable.i_clipboard, 0, 0, 0);
         paste.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Ui.TEXT));
         paste.setCompoundDrawablePadding(dp(8));
+        paste.setPadding(dp(10), 0, dp(8), 0);
+        Ui.cap(paste, 15);
         buttons.addView(paste, new LinearLayout.LayoutParams(0, dp(48), 1));
         final TextView go = Ui.button(a, isSearch(input.getText().toString()) ? "Search" : "Download", true,
                 new Runnable() {
@@ -170,6 +173,7 @@ final class Home {
             TextView label = Ui.label(a, names[i], 11, Ui.GREY, false);
             label.setGravity(Gravity.CENTER);
             label.setSingleLine(true);
+            Ui.cap(label, 11);
             tile.addView(label, Ui.margin(a, 0, 4, 0, 0));
             Ui.click(tile, new Runnable() {
                 public void run() {
