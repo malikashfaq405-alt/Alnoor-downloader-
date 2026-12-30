@@ -55,6 +55,12 @@ def case(name, body):
     except Exception as e:
         failed.append(name)
         print('device_%s=FAIL %s' % (name, e), flush=True)
+        print(sh('ls -lR /sdcard/Movies /sdcard/Download'))
+        sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1')
+        print('on screen:', re.findall(r'text="([^"]+)"', sh('cat /sdcard/ui.xml')))
+        print(sh("content query --uri content://media/external/video/media --projection _id:_data:is_pending:owner_package_name"))
+        print(sh("dumpsys notification --noredact | grep -E 'android.(title|text)=' | head -20"))
+        print(sh("logcat -d | grep -iE 'alnoor|MediaProvider|SQLite|Exception' | tail -60"))
     finally:
         sh('dumpsys deviceidle unforce; dumpsys battery reset; svc wifi enable; svc data enable')
         sh('input keyevent 224; wm dismiss-keyguard')
