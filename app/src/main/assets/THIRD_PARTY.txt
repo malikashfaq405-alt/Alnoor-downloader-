@@ -17,3 +17,10 @@ https://www.python.org
 
 Libraries used by youtubedl-android: Apache Commons IO and Compress (Apache-2.0),
 Jackson (Apache-2.0), Kotlin standard library (Apache-2.0).
+AndroidX libraries (Apache-2.0), also pulled in by youtubedl-android.
+
+QuickJS (MIT), used by yt-dlp to run website scripts
+https://bellard.org/quickjs/
+
+The FFmpeg package also carries codec and support libraries (for example x264, LAME,
+libvpx, libwebp), each under its own licence.

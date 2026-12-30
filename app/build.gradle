@@ -52,4 +52,13 @@ android {
 dependencies {
     implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
     implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+
+    // The engine library asks for older releases of these that have published security advisories.
+    constraints {
+        implementation 'com.fasterxml.jackson.core:jackson-databind:2.12.7.1'
+        implementation 'com.fasterxml.jackson.core:jackson-core:2.12.7'
+        implementation 'com.fasterxml.jackson.core:jackson-annotations:2.12.7'
+        implementation 'commons-io:commons-io:2.14.0'
+        implementation 'org.apache.commons:commons-compress:1.21'
+    }
 }
