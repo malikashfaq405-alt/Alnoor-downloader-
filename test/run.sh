@@ -4,8 +4,8 @@ mkdir -p results media
 sh test/media.sh media
 python3 test/server.py media > results/server.log 2>&1 &
 sleep 2
-adb install -r -g app/build/outputs/apk/debug/app-x86_64-debug.apk
-adb install -r -g app/build/outputs/apk/androidTest/debug/*.apk
+adb install -r -g app/build/outputs/apk/release/app-x86_64-release.apk
+adb install -r -g app/build/outputs/apk/androidTest/release/*.apk
 adb logcat -G 16M
 adb logcat -c
 : > results/cases.txt

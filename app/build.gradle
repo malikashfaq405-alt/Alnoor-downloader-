@@ -7,16 +7,31 @@ android {
         applicationId 'com.alnoor.downloader'
         minSdk 29
         targetSdk 33
-        versionCode 13
-        versionName '4.1'
+        versionCode 14
+        versionName '5.0'
         testInstrumentationRunner 'com.alnoor.downloader.Harness'
     }
+    // The release key is never in the repository: CI provides it (see .github/workflows/build.yml).
+    def key = rootProject.file('signing/debug.keystore')
     signingConfigs {
         debug {
-            def key = rootProject.file('signing/debug.keystore')
             if (key.exists()) storeFile key
         }
+        release {
+            storeFile key.exists() ? key : signingConfigs.debug.storeFile
+            storePassword System.getenv('ALNOOR_STORE_PASSWORD') ?: 'android'
+            keyAlias System.getenv('ALNOOR_KEY_ALIAS') ?: 'androiddebugkey'
+            keyPassword System.getenv('ALNOOR_KEY_PASSWORD') ?: 'android'
+        }
     }
+    buildTypes {
+        release {
+            debuggable false
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    if (project.hasProperty('testRelease')) testBuildType 'release'     // test what users get
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

@@ -71,7 +71,7 @@ final class Task {
                 t.mime = o.optString("mime");
                 t.referer = o.optString("referer");
                 t.agent = o.optString("agent");
-                t.cookie = o.optString("cookie");
+                t.cookie = Safety.open(o.optString("cookie"));
                 t.fixedName = o.optBoolean("fixedName");
                 t.error = o.optString("error");
                 t.audioOnly = o.optBoolean("audioOnly");
@@ -107,12 +107,13 @@ final class Task {
         JSONArray a = new JSONArray();
         try {
             for (Task t : all(c)) {
+                if (t.state == DONE) t.cookie = "";
                 a.put(new JSONObject().put("id", t.id).put("url", t.url).put("title", t.title)
                         .put("image", t.image).put("quality", t.quality).put("uri", t.uri).put("mime", t.mime)
                         .put("error", t.error).put("audioOnly", t.audioOnly).put("height", t.height)
                         .put("bitrate", t.bitrate).put("size", t.size).put("percent", t.percent)
                         .put("amount", t.amount).put("state", t.state).put("referer", t.referer)
-                        .put("agent", t.agent).put("cookie", t.cookie).put("fixedName", t.fixedName)
+                        .put("agent", t.agent).put("cookie", t.state == DONE ? "" : Safety.seal(t.cookie)).put("fixedName", t.fixedName)
                         .put("userPaused", t.userPaused).put("startMs", t.startMs).put("got", t.got).put("total", t.total).put("live", t.live));
             }
         } catch (Exception ignored) {

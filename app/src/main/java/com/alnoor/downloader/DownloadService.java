@@ -8,8 +8,11 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Environment;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.StatFs;
 import android.provider.MediaStore;
@@ -29,6 +32,30 @@ public class DownloadService extends Service {
     private static int busy;
     private int active;
     private PowerManager.WakeLock lock;
+    private WifiManager.WifiLock wifiLock;
+    private int ticks;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    /** While anything runs: progress in the notifications, and the list saved now and then. */
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            if (active <= 0) return;
+            for (Task t : Task.snapshot(DownloadService.this)) {
+                if (t.control != null && !t.control.stop) note(t);
+            }
+            if (++ticks % 5 == 0) Task.save(DownloadService.this);
+            main.postDelayed(this, 1000);
+        }
+    };
+
+    static int noteId(Task t) {
+        return (int) (t.id % 1000000) + 10;
+    }
+
+    /** Takes a download's notification away, when it is cancelled or removed from the list. */
+    static void forget(Context c, Task t) {
+        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(noteId(t));
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -104,17 +131,50 @@ public class DownloadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(1, notification("Downloading...", true));
-        final Task t = intent == null ? null : Task.find(this, intent.getLongExtra("id", 0));
-        if (t == null || t.control == null) {
-            if (active == 0) stopSelf();
+        try {
+            startForeground(1, summary());
+        } catch (RuntimeException refused) {
+            // Android does not allow it just now: the downloads stay paused until the app is opened.
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
+        if (intent == null) {                       // Android started the process again after ending it
+            for (Task t : Task.snapshot(this)) if (t.interrupted) start(this, t);
+            return idle(startId);
+        }
+        String action = intent.getAction();
+        final Task t = Task.find(this, intent.getLongExtra("id", 0));
+        if (action != null) {                       // a button in a notification
+            if (t == null) {
+                ((NotificationManager) getSystemService(NOTIFICATION_SERVICE))
+                        .cancel((int) (intent.getLongExtra("id", 0) % 1000000) + 10);
+            } else if (action.equals("pause")) {
+                pause(t);
+                if (t.control == null) note(t);
+            } else if (action.equals("resume")) {
+                if (t.state != Task.DONE) start(this, t);
+            } else if (action.equals("cancel")) {
+                t.cancelled = true;
+                if (t.control != null) t.control.stop = true;
+                else delete(work(this, t));
+                Task.remove(this, t);
+                Task.save(this);
+                forget(this, t);
+            }
+            return idle(startId);
+        }
+        if (t == null || t.control == null) return idle(startId);
         if (active++ == 0) {
             lock = ((PowerManager) getSystemService(POWER_SERVICE))
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alnoor:download");
             lock.acquire(6 * 60 * 60 * 1000L);
+            // Keeps Wi-Fi from dozing off while the screen is dark.
+            wifiLock = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE))
+                    .createWifiLock(3 /* full, high performance */, "alnoor:download");
+            wifiLock.acquire();
+            main.postDelayed(tick, 1000);
         }
+        note(t);
         final Task.Control control = t.control;
         new Thread() {
             @Override
@@ -128,10 +188,31 @@ public class DownloadService extends Service {
                 t.speed = "";
                 if (t.control == control) t.control = null;
                 Task.save(DownloadService.this);
-                finished(t, message, (int) (t.id % 100000) + 10);
+                finished(t, message);
             }
         }.start();
+        return START_STICKY;
+    }
+
+    /** Nothing new to run: leave, unless a download is still going. */
+    private int idle(int startId) {
+        if (active > 0) return START_STICKY;
+        for (Task t : Task.snapshot(this)) if (t.control != null) return START_STICKY;     // about to begin
+        stopForeground(true);
+        stopSelf(startId);
         return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        main.removeCallbacks(tick);
+        release(lock, wifiLock);
+        super.onDestroy();
+    }
+
+    private static void release(PowerManager.WakeLock cpu, WifiManager.WifiLock wifi) {
+        if (cpu != null && cpu.isHeld()) cpu.release();
+        if (wifi != null && wifi.isHeld()) wifi.release();
     }
 
     private static final int ATTEMPTS = 3;
@@ -222,14 +303,15 @@ public class DownloadService extends Service {
         }.start();
     }
 
-    private void finished(final Task t, final String message, final int noteId) {
-        new android.os.Handler(getMainLooper()).post(new Runnable() {
+    private void finished(final Task t, final String message) {
+        main.post(new Runnable() {
             public void run() {
-                NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                if (message != null) m.notify(noteId, notification(message, false));
+                if (t.cancelled || Task.find(DownloadService.this, t.id) == null) forget(DownloadService.this, t);
+                else if (t.control == null) note(t);        // completed, failed or paused
                 if (--active <= 0) {
                     active = 0;
-                    if (lock != null && lock.isHeld()) lock.release();
+                    main.removeCallbacks(tick);
+                    release(lock, wifiLock);
                     stopForeground(true);
                     stopSelf();
                 }
@@ -239,6 +321,7 @@ public class DownloadService extends Service {
                     } catch (IllegalStateException e) {
                         t.control = null;       // app is in the background: stays paused
                         t.state = Task.PAUSED;
+                        note(t);
                     }
                 }
             }
@@ -246,6 +329,7 @@ public class DownloadService extends Service {
     }
 
     private boolean perform(Task t, Task.Control control) throws Exception {
+        if (!Safety.webAddress(t.url)) throw new IOException("Unsupported URL");
         File work = work(this, t);
         work.mkdirs();
         File output = null;
@@ -265,7 +349,11 @@ public class DownloadService extends Service {
         String name = output.getName();
         int dot = name.lastIndexOf('.');
         String extension = dot > 0 ? name.substring(dot).toLowerCase(Locale.US) : ".mp4";
-        if (dot > 0) t.title = YtDl.titleOf(name);
+        if (!Safety.mediaExtension(extension) || !Safety.looksLikeMedia(output)) {
+            delete(work);
+            throw new IOException("Unsupported file: not a video or audio file");
+        }
+        if (dot > 0) t.title = Safety.fileName(YtDl.titleOf(name));
         String mime = mime(extension);
         t.size = output.length();
         Uri uri = publish(t, output, t.title + extension, mime);
@@ -289,6 +377,7 @@ public class DownloadService extends Service {
         if (extension.equals(".mov")) return "video/quicktime";
         if (extension.equals(".ts")) return "video/mp2t";
         if (extension.equals(".flv")) return "video/x-flv";
+        if (extension.equals(".3gp")) return "video/3gpp";
         return "video/mp4";
     }
 
@@ -334,20 +423,62 @@ public class DownloadService extends Service {
     }
 
     /** Notification channels are API 26; reflection also lets this build against an older SDK jar. */
-    private Notification notification(String text, boolean ongoing) {
+    private Notification.Builder builder(boolean result) {
         Notification.Builder b = new Notification.Builder(this);
+        String id = result ? "results" : "downloads";
         try {
             Class<?> type = Class.forName("android.app.NotificationChannel");
             Object channel = type.getConstructor(String.class, CharSequence.class, int.class)
-                    .newInstance(CHANNEL, "Downloads", 2);
+                    .newInstance(id, result ? "Finished and failed downloads" : "Downloads in progress",
+                            result ? 3 : 2);
             NotificationManager.class.getMethod("createNotificationChannel", type)
                     .invoke(getSystemService(NOTIFICATION_SERVICE), channel);
-            Notification.Builder.class.getMethod("setChannelId", String.class).invoke(b, CHANNEL);
+            Notification.Builder.class.getMethod("setChannelId", String.class).invoke(b, id);
         } catch (Exception ignored) {
         }
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 0x04000000 /* FLAG_IMMUTABLE */);
-        return b.setSmallIcon(R.drawable.i_download).setContentTitle("Alnoor Downloader").setContentText(text)
-                .setContentIntent(open).setOngoing(ongoing).setAutoCancel(!ongoing).build();
+        return b.setSmallIcon(R.drawable.i_download).setContentIntent(open);
+    }
+
+    private Notification summary() {
+        return builder(false).setContentTitle("Alnoor Downloader").setContentText("Downloading...")
+                .setOngoing(true).build();
+    }
+
+    private void button(Notification.Builder b, Task t, String label, String action, int slot) {
+        Intent intent = new Intent(this, DownloadService.class).setAction(action).putExtra("id", t.id);
+        PendingIntent press = PendingIntent.getService(this, noteId(t) * 4 + slot, intent,
+                0x04000000 | PendingIntent.FLAG_UPDATE_CURRENT);
+        b.addAction(new Notification.Action.Builder(0, label, press).build());
+    }
+
+    /** One notification per download, showing where it stands. */
+    private void note(Task t) {
+        boolean going = t.control != null && !t.control.stop;
+        boolean over = !going && (t.state == Task.DONE || t.state == Task.FAILED);
+        Notification.Builder b = builder(over).setContentTitle(t.title).setOnlyAlertOnce(true)
+                .setOngoing(going).setAutoCancel(over);
+        if (!going && t.state == Task.DONE) {
+            b.setContentText("Download complete \u2022 " + Ui.size(t.size));
+        } else if (!going && t.state == Task.FAILED) {
+            b.setContentText("Download failed. " + Cards.friendly(t.error));
+            button(b, t, "Retry", "resume", 0);
+        } else if (!going) {
+            b.setContentText("Paused \u2022 " + t.percent + "%").setProgress(100, t.percent, false);
+            button(b, t, "Resume", "resume", 0);
+            button(b, t, "Cancel", "cancel", 1);
+        } else {
+            boolean saving = t.state == Task.SAVING;
+            String text = saving ? "Saving..." : t.state == Task.QUEUED
+                    ? (t.speed.length() > 0 ? t.speed : "Waiting in queue")
+                    : (t.live ? "Live" : t.percent + "%") + (t.speed.length() > 0 ? " \u2022 " + t.speed : "");
+            b.setContentText(text).setProgress(100, t.percent, saving || t.live);
+            if (!saving) {
+                button(b, t, t.live ? "Stop & Save" : "Pause", "pause", 0);
+                button(b, t, "Cancel", "cancel", 1);
+            }
+        }
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(noteId(t), b.build());
     }
 }

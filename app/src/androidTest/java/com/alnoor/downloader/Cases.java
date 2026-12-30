@@ -188,6 +188,88 @@ final class Cases {
             Task t = h.await(link, 420);
             h.saved(t, name + ".bin");
             h.report("startedMs", t.startMs);
+        } else if (name.equals("safety")) {
+            h.check(Safety.webAddress("https://example.com/a.mp4"), "https refused");
+            for (String bad : new String[]{"file:///sdcard/a.mp4", "content://x/y", "javascript:alert(1)",
+                    "intent://x", "http://", "https://a b.com/x", "ftp://example.com/a"}) {
+                h.check(!Safety.webAddress(bad), "accepted " + bad);
+            }
+            h.check(!Safety.redirectAllowed("https://93.184.216.34/a", "http://192.168.1.1/admin"), "into the network");
+            h.check(!Safety.redirectAllowed("https://93.184.216.34/a", "http://127.0.0.1/"), "to the phone");
+            h.check(!Safety.redirectAllowed("https://93.184.216.34/a", "file:///etc/hosts"), "to a file");
+            h.check(Safety.redirectAllowed("https://93.184.216.34/a", "https://8.8.8.8/b"), "normal redirect");
+            h.check(Safety.redirectAllowed("http://10.0.2.2/a", "http://10.0.2.2/b"), "same host");
+            h.check(!Safety.fileName("../../etc/passwd").contains("/"), "folders in a name");
+            h.check(!Safety.fileName("..hidden").startsWith("."), "leading dot");
+            h.check(!Safety.mediaExtension(".apk") && !Safety.mediaExtension(".html")
+                    && Safety.mediaExtension(".mp4"), "extensions");
+            String sealed = Safety.seal("token=s3cret");
+            h.check(sealed.startsWith("enc1:") && !sealed.contains("s3cret"), "not encrypted: " + sealed);
+            h.check(Safety.open(sealed).equals("token=s3cret"), "cannot be read back");
+            h.check(Safety.open("old=plain").equals("old=plain"), "older saved cookie lost");
+        } else if (name.equals("cookie") || name.equals("cookiehls")) {
+            final String link = s + "/cookie/" + (name.equals("cookie") ? "big.mp4" : "hls/master.m3u8") + "?c=" + run;
+            final Browser.Page page = new Browser.Page();
+            page.cookie = "token=s3cret; theme=1";
+            h.opener = new Runnable() {
+                public void run() {                 // as the built-in browser does it
+                    h.activity.download(link, "video", "", page);
+                }
+            };
+            h.press(link, false, null, "720p");
+            SystemClock.sleep(300);
+            String stored = Task.prefs(h.getTargetContext()).getString("tasks", "");
+            h.check(!stored.contains("s3cret"), "cookie saved in the clear");
+            h.saved(h.await(link, 240), name + ".bin");
+            stored = Task.prefs(h.getTargetContext()).getString("tasks", "");
+            h.check(!stored.contains("s3cret"), "cookie saved in the clear after finishing");
+            h.check(!new java.io.File(DownloadService.work(h.getTargetContext(), h.task(link)), "cookies.txt")
+                    .exists(), "cookie file left behind");
+        } else if (name.equals("badtype")) {
+            String link = s + "/file/fake.mp4?c=" + run;
+            h.press(link, false, null, "720p");
+            Task t = h.await(link, 120);
+            h.check(t.state == Task.FAILED, "a web page was saved as a video");
+            h.check(t.uri.length() == 0, "it reached the gallery");
+            h.report("why", t.error);
+        } else if (name.equals("notify")) {
+            final String link = s + "/crawl/big.mp4?c=notify" + run;
+            h.press(link, false, null, "720p");
+            final Task t = part(h, link, 5);
+            SystemClock.sleep(2500);
+            android.app.Notification n = note(h, t);
+            h.check(n != null, "no notification while downloading");
+            h.report("progress_text", n.extras.getCharSequence("android.text"));
+            h.check(n.extras.getInt("android.progressMax") == 100 && n.extras.getInt("android.progress") > 0,
+                    "no progress bar");
+            press(n, "Pause");
+            waitFor(h, t, Task.PAUSED, 15);
+            SystemClock.sleep(1500);
+            n = note(h, t);
+            h.check(n != null, "no notification while paused");
+            h.report("paused_text", n.extras.getCharSequence("android.text"));
+            press(n, "Resume");
+            waitFor(h, t, Task.RUNNING, 30);
+            h.check(h.await(link, 240).state == Task.DONE, "did not finish after resuming");
+            SystemClock.sleep(1500);
+            n = note(h, t);
+            h.check(n != null && String.valueOf(n.extras.getCharSequence("android.text")).startsWith("Download complete"),
+                    "no completion notification");
+            String broken = s + "/file/nothing.mp4?c=notify" + run;
+            h.press(broken, false, null, "720p");
+            Task f = h.await(broken, 120);
+            SystemClock.sleep(1500);
+            n = note(h, f);
+            h.check(n != null && String.valueOf(n.extras.getCharSequence("android.text")).startsWith("Download failed"),
+                    "no error notification");
+            String dropped = s + "/crawl/big.mp4?c=notifycancel" + run;
+            h.press(dropped, false, null, "720p");
+            Task g = part(h, dropped, 3);
+            SystemClock.sleep(1500);
+            press(note(h, g), "Cancel");
+            SystemClock.sleep(3000);
+            h.check(h.task(dropped) == null, "Cancel did not remove it");
+            h.check(note(h, g) == null, "cancelled notification stayed");
         } else {
             throw new AssertionError("unknown case " + name);
         }
@@ -245,5 +327,33 @@ final class Cases {
             // Wait for the command to finish.
         }
         in.close();
+    }
+
+    private static android.app.Notification note(Harness h, Task t) {
+        android.app.NotificationManager m = (android.app.NotificationManager) h.getTargetContext()
+                .getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+        for (android.service.notification.StatusBarNotification n : m.getActiveNotifications()) {
+            if (n.getId() == DownloadService.noteId(t)) return n.getNotification();
+        }
+        return null;
+    }
+
+    private static void press(android.app.Notification n, String label) throws Exception {
+        if (n == null || n.actions == null) throw new AssertionError("no buttons for " + label);
+        for (android.app.Notification.Action a : n.actions) {
+            if (a.title.toString().equals(label)) {
+                a.actionIntent.send();
+                return;
+            }
+        }
+        throw new AssertionError("no button " + label);
+    }
+
+    private static void waitFor(Harness h, Task t, int state, int seconds) {
+        long end = SystemClock.uptimeMillis() + seconds * 1000L;
+        while (t.state != state) {
+            h.check(SystemClock.uptimeMillis() < end, "state stayed " + t.state + ", wanted " + state);
+            SystemClock.sleep(200);
+        }
     }
 }

@@ -634,7 +634,15 @@ final class UiCases {
                 need("Folder name", 10);
                 click("CANCEL");
                 click("About Alnoor");
-                need("Alnoor Downloader 4.1", 10);
+                need("Alnoor Downloader 5.0", 10);
+                click("=OK");
+                click("Clear Browser Data");
+                need("YES", 10);
+                click("YES");
+                click("Open-source Licences");
+                need("Components and source code", 10);
+                click("Components and source code");
+                need("youtubedl-android", 10);
                 click("=OK");
             }
         });
