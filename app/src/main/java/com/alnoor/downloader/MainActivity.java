@@ -95,13 +95,30 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final Thread ui = Thread.currentThread();
+        new Thread() {
+            public void run() {
+                for (int i = 0; i < 40; i++) {
+                    StackTraceElement[] st = ui.getStackTrace();
+                    StringBuilder b = new StringBuilder("+" + (android.os.SystemClock.uptimeMillis() - t0) + " " + ui.getState());
+                    for (int k = 0; k < Math.min(st.length, 14); k++) b.append(" | ").append(st[k].getClassName().replace("com.alnoor.downloader.", "")).append('.').append(st[k].getMethodName()).append(':').append(st[k].getLineNumber());
+                    android.util.Log.i("AlnoorStart", b.toString());
+                    try { Thread.sleep(40); } catch (InterruptedException e) { return; }
+                }
+            }
+        }.start();
         Ui.theme(this);                 // before anything is drawn
         super.onCreate(state);
+        android.util.Log.i("AlnoorStart", "super " + (android.os.SystemClock.uptimeMillis() - t0));
         library = new Library(this);
         homeTab = new Home(this);
         cards = new Cards(this);
         frame();
+        android.util.Log.i("AlnoorStart", "frame " + (android.os.SystemClock.uptimeMillis() - t0));
         show(state == null ? HOME : state.getInt("screen", HOME));
+        android.util.Log.i("AlnoorStart", "show " + (android.os.SystemClock.uptimeMillis() - t0));
+        content.post(new Runnable() { public void run() { android.util.Log.i("AlnoorStart", "firstpost " + (android.os.SystemClock.uptimeMillis() - t0)); } });
         YtDl.refreshInBackground(getApplicationContext());
         recover();
         if (state == null) handleShare(getIntent());
