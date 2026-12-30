@@ -7,8 +7,8 @@ def build(name, f=None, a=None, b=None):
     shutil.copy('app/build/outputs/apk/release/app-x86_64-release.apk','/tmp/%s.apk'%name)
     subprocess.run(['git','checkout','--',f or '.'])
 build('new')
-build('blank', M+'MainActivity.java', 'super.onCreate(state);', 'super.onCreate(state);\n        if (true) { setContentView(new View(this)); return; }')
-build('blank-nosettheme', M+'MainActivity.java', 'Ui.theme(this);                 // before anything is drawn\n        super.onCreate(state);', 'super.onCreate(state);\n        if (true) { setContentView(new View(this)); return; }')
-build('nosettheme', M+'Ui.java', 'c.setTheme(dark ? R.style.Dark : R.style.Light);', '')
-build('nonav', M+'MainActivity.java', 'drawNav();\n        if (screen', 'if (screen')
-build('noelevation', M+'MainActivity.java', 'nav.setElevation(dp(8));', '')
+SHOW = 'show(state == null ? HOME : state.getInt("screen", HOME));'
+build('noshow', M+'MainActivity.java', SHOW, '')
+build('noframe', M+'MainActivity.java', 'frame();\n        ' + SHOW, 'content = new FrameLayout(this);\n        setContentView(content);')
+build('norefresh', M+'MainActivity.java', 'handler.post(refresh);', '')
+build('nohardware', 'app/src/main/AndroidManifest.xml', '<application', '<application android:hardwareAccelerated="false"')

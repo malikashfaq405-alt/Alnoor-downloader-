@@ -1,4 +1,4 @@
-for apk in old new blank blank-nosettheme nosettheme nonav noelevation; do
+for apk in old new noshow noframe norefresh nohardware; do
   adb uninstall com.alnoor.downloader >/dev/null 2>&1
   adb install -r -g /tmp/$apk.apk >/dev/null
   adb shell am start -W -n com.alnoor.downloader/.MainActivity >/dev/null
