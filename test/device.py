@@ -12,10 +12,11 @@ def sh(command):
     return subprocess.run(['adb', 'shell', command], capture_output=True, text=True, timeout=120).stdout.strip()
 
 def tap(words):
+    """Presses the first thing whose text starts with one of the given words ("a|b")."""
     for _ in range(40):
         sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1')
         xml = sh('cat /sdcard/ui.xml')
-        m = re.search(r'text="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(words), xml)
+        m = re.search(r'text="(?:%s)[^"]*"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % words, xml)
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
             sh('input tap %d %d' % ((x1 + x2) // 2, (y1 + y2) // 2))
@@ -34,6 +35,8 @@ def start(tag):
     sh('pm grant %s android.permission.POST_NOTIFICATIONS 2>/dev/null' % APP)
     sh("am start -W -n %s/.MainActivity -a android.intent.action.SEND -t text/plain "
        "--es android.intent.extra.TEXT '%s/crawl/big.mp4?c=%s'" % (APP, SERVER, tag))
+    tap('720p|Original quality')              # the menu starts on MP3
+    time.sleep(1)
     tap('Download Now')
     time.sleep(8)
 
