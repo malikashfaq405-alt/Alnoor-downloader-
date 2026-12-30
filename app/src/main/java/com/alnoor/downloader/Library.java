@@ -193,6 +193,8 @@ final class Library {
         TextView title = Ui.label(a, "Downloading (" + open.size() + ")  " + (expanded ? "\u25B4" : "\u25BE"),
                 15, Ui.TEXT, true);
         title.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
+        title.setSingleLine(true);
+        Ui.cap(title, 15);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(a.pauseButton());
         Ui.click(head, new Runnable() {

@@ -189,6 +189,193 @@ final class UiCases {
         }
     }
 
+    // ------------------------------------------------------------------ library file management
+
+    static void files(final Harness h) throws Exception {
+        final UiCases u = new UiCases(h);
+        u.manage();
+        h.check(u.failures.length() == 0, "failed steps:" + u.failures);
+    }
+
+    private String savedName(String uri) {
+        android.database.Cursor c = h.getTargetContext().getContentResolver().query(android.net.Uri.parse(uri),
+                new String[]{"_display_name"}, null, null, null);
+        try {
+            return c != null && c.moveToFirst() ? c.getString(0) : null;
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    private void fill(String words) {
+        long end = SystemClock.uptimeMillis() + 10000;
+        AccessibilityNodeInfo field = null;
+        while (field == null) {
+            h.check(SystemClock.uptimeMillis() < end, "no text box");
+            field = editable(h.getUiAutomation().getRootInActiveWindow());
+            SystemClock.sleep(200);
+        }
+        android.os.Bundle b = new android.os.Bundle();
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, words);
+        field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+        SystemClock.sleep(400);
+    }
+
+    private static AccessibilityNodeInfo editable(AccessibilityNodeInfo n) {
+        if (n == null) return null;
+        if (n.isEditable()) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo found = editable(n.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Waits until another app's window is in front, then comes back. */
+    private void leaveAndReturn(String what) {
+        String ours = h.getTargetContext().getPackageName(), other = null;
+        long end = SystemClock.uptimeMillis() + 15000;
+        while (other == null && SystemClock.uptimeMillis() < end) {
+            SystemClock.sleep(500);
+            AccessibilityNodeInfo root = h.getUiAutomation().getRootInActiveWindow();
+            if (root != null && !ours.equals(String.valueOf(root.getPackageName()))) {
+                other = String.valueOf(root.getPackageName());
+            }
+        }
+        h.report(what + "_opened", other);
+        h.check(other != null, "nothing opened for " + what);
+        for (int i = 0; i < 4; i++) {
+            AccessibilityNodeInfo root = h.getUiAutomation().getRootInActiveWindow();
+            if (root != null && ours.equals(String.valueOf(root.getPackageName()))) return;
+            back();
+            SystemClock.sleep(800);
+        }
+        throw new AssertionError("could not come back from " + what);
+    }
+
+    private void manage() {
+        final String s = Harness.SERVER;
+        final String[] uri = new String[1];
+        step("files_prepare", new Step() {
+            public void run() throws Exception {
+                h.main(new Runnable() {
+                    public void run() {
+                        for (Task t : Task.snapshot(h.activity)) {
+                            DownloadService.pause(t);
+                            Task.remove(h.activity, t);
+                        }
+                        Task.save(h.activity);
+                        Task.prefs(h.activity).edit().remove("playlists").apply();
+                        h.activity.goHome();
+                        h.activity.redraw();
+                    }
+                });
+                try {
+                    h.getTargetContext().getContentResolver().delete(
+                            android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null, null);
+                } catch (SecurityException ignored) {
+                }
+                String link = s + "/file/big.mp4?c=files";
+                h.press(link, false, null, "720p");
+                state(link, Task.DONE, 90);
+                uri[0] = h.task(link).uri;
+                h.main(new Runnable() {
+                    public void run() {
+                        Task.remove(h.activity, h.task(s + "/file/big.mp4?c=files"));
+                        Task.save(h.activity);
+                        h.activity.redraw();
+                    }
+                });
+                click("=Library tab");
+                need("Videos (1)", 15);
+            }
+        });
+        step("file_rename", new Step() {
+            public void run() throws Exception {
+                click("=More options");
+                click("=Rename");
+                fill("renamed_file");
+                click("=OK");
+                need("renamed_file", 10);
+                h.report("name_after_rename", savedName(uri[0]));
+                h.check("renamed_file.mp4".equals(savedName(uri[0])), "name is " + savedName(uri[0]));
+            }
+        });
+        step("file_play", new Step() {
+            public void run() throws Exception {
+                click("=More options");
+                click("=Play");
+                leaveAndReturn("play");
+            }
+        });
+        step("file_share", new Step() {
+            public void run() throws Exception {
+                click("=More options");
+                click("=Share");
+                leaveAndReturn("share");
+            }
+        });
+        step("playlist_create_add_remove_delete", new Step() {
+            public void run() throws Exception {
+                click("=More options");
+                click("=Add to playlist");
+                click("=+ New playlist");
+                fill("test list");
+                click("=OK");
+                click("=Playlists");
+                need("test list  (1)", 10);
+                click("test list  (1)");
+                need("renamed_file", 10);
+                click("=More options");
+                click("=Remove from playlist");
+                SystemClock.sleep(800);
+                h.check(see("renamed_file") == null, "still in the playlist");
+                click("=Playlists");
+                need("test list  (0)", 10);
+                click("=Delete playlist");
+                click("YES");
+                SystemClock.sleep(800);
+                h.check(see("test list") == null, "playlist still there");
+                h.check(savedName(uri[0]) != null, "the file went with the playlist");
+                click("Videos (");
+            }
+        });
+        step("file_delete", new Step() {
+            public void run() throws Exception {
+                click("=More options");
+                click("=Delete");
+                click("YES");
+                need("Videos (0)", 10);
+                h.check(savedName(uri[0]) == null, "file still on the phone");
+            }
+        });
+        step("stop_and_save_live", new Step() {
+            public void run() throws Exception {
+                final String link = s + "/live/indexfiles.m3u8";
+                h.press(link, false, null, "720p");
+                long end = SystemClock.uptimeMillis() + 90000;
+                while (h.task(link) == null || !h.task(link).live || h.task(link).amount.length() == 0) {
+                    h.check(SystemClock.uptimeMillis() < end, "recording did not start");
+                    SystemClock.sleep(200);
+                }
+                SystemClock.sleep(10000);
+                click("=Downloads tab");
+                click("=Stop & Save");
+                state(link, Task.DONE, 90);
+                h.check(h.task(link).uri.length() > 0, "recording not saved");
+            }
+        });
+        step("update_engine", new Step() {
+            public void run() throws Exception {
+                click("=Settings tab");
+                click("Update YouTube engine");
+                SystemClock.sleep(30000);
+                h.check(!h.activity.isDestroyed(), "the app closed");
+                need("Update YouTube engine", 5);
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ themes
 
     static void theme(Harness h, String name, String run) throws Exception {
@@ -634,7 +821,7 @@ final class UiCases {
                 need("Folder name", 10);
                 click("CANCEL");
                 click("About Alnoor");
-                need("Alnoor Downloader 5.0", 10);
+                need("Alnoor Downloader 6.0", 10);
                 click("=OK");
                 click("Clear Browser Data");
                 need("YES", 10);

@@ -6,6 +6,7 @@ python3 test/server.py media > results/server.log 2>&1 &
 sleep 2
 adb install -r -g app/build/outputs/apk/release/app-x86_64-release.apk
 adb install -r -g app/build/outputs/apk/androidTest/release/*.apk
+adb shell settings put global hide_error_dialogs 1   # a busy emulator's own "not responding" boxes hide the app
 adb logcat -G 16M
 adb logcat -c
 : > results/cases.txt
@@ -35,3 +36,6 @@ for e in log:
     if e.get('path', '').startswith('/slow/') and e.get('range') not in (None, 'bytes=0-'):
         print(e['path'], e['range'])
 P
+echo "=== summary"
+echo "PASSED $(grep -c 'result=PASS' results/cases.txt)"
+grep -B3 'result=FAIL' results/cases.txt | grep -E '^===|result=FAIL' | cut -c1-200 || echo "no failed case"

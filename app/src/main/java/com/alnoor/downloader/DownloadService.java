@@ -381,8 +381,19 @@ public class DownloadService extends Service {
         return "video/mp4";
     }
 
-    /** Copies the file into the gallery; null when cancelled meanwhile. */
+    private static final Object GALLERY = new Object();
+
+    /**
+     * Copies the file into the gallery; null when cancelled meanwhile. One at a time: two unfinished
+     * entries with the same name can end up as one in Android's media index, and a download is lost.
+     */
     private Uri publish(Task t, File file, String name, String mime) throws IOException {
+        synchronized (GALLERY) {
+            return t.cancelled ? null : copy(t, file, name, mime);
+        }
+    }
+
+    private Uri copy(Task t, File file, String name, String mime) throws IOException {
         boolean audio = mime.startsWith("audio/");
         if (new StatFs(file.getParent()).getAvailableBytes() < file.length() + 5 * 1024 * 1024) {
             throw new IOException("Not enough storage space to save the file");
@@ -457,7 +468,7 @@ public class DownloadService extends Service {
         } catch (Exception ignored) {
         }
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
-                0x04000000 /* FLAG_IMMUTABLE */);
+                PendingIntent.FLAG_IMMUTABLE);
         return b.setSmallIcon(R.drawable.i_download).setContentIntent(open);
     }
 
@@ -469,7 +480,7 @@ public class DownloadService extends Service {
     private void button(Notification.Builder b, Task t, String label, String action, int slot) {
         Intent intent = new Intent(this, DownloadService.class).setAction(action).putExtra("id", t.id);
         PendingIntent press = PendingIntent.getService(this, noteId(t) * 4 + slot, intent,
-                0x04000000 | PendingIntent.FLAG_UPDATE_CURRENT);
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         b.addAction(new Notification.Action.Builder(0, label, press).build());
     }
 

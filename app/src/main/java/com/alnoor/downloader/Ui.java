@@ -100,6 +100,12 @@ final class Ui {
         return v;
     }
 
+    /** Stops a one-line label in a tight place from outgrowing it when the phone's font is set large. */
+    static void cap(TextView v, int largestDp) {
+        float largest = largestDp * v.getResources().getDisplayMetrics().density;
+        if (v.getTextSize() > largest) v.setTextSize(0 /* pixels */, largest);
+    }
+
     static TextView button(Context c, String text, boolean filled, Runnable action) {
         TextView b = label(c, text, 14, filled ? ON : TEXT, true);
         b.setGravity(Gravity.CENTER);

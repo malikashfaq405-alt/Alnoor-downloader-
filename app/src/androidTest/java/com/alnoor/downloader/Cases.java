@@ -188,6 +188,80 @@ final class Cases {
             Task t = h.await(link, 420);
             h.saved(t, name + ".bin");
             h.report("startedMs", t.startMs);
+        } else if (name.equals("multi")) {
+            // Six downloads at once with a limit of three: never more than three at work, all arrive whole.
+            Task.prefs(h.getTargetContext()).edit().putInt("max", 3).commit();
+            String[] links = new String[6];
+            for (int i = 0; i < 6; i++) {
+                links[i] = s + "/crawl/big.mp4?c=multi" + i + run;
+                h.press(links[i], false, null, "720p");
+            }
+            int most = 0, done = 0;
+            long began = SystemClock.uptimeMillis();
+            while (done < 6) {
+                h.check(SystemClock.uptimeMillis() - began < 420000, "not all finished: " + done);
+                int busy = 0;
+                done = 0;
+                for (String link : links) {
+                    Task t = h.task(link);
+                    if (t == null) continue;
+                    h.check(t.state != Task.FAILED, "failed: " + t.error);
+                    if (t.state == Task.RUNNING) busy++;
+                    if (t.state == Task.DONE) done++;
+                }
+                most = Math.max(most, busy);
+                SystemClock.sleep(200);
+            }
+            Task.prefs(h.getTargetContext()).edit().putInt("max", 2).commit();
+            h.report("most_at_once", most);
+            h.check(most == 3, "limit 3, saw " + most);
+            String want = serverSum("big.mp4");
+            java.util.Set<String> places = new java.util.HashSet<String>();
+            for (String link : links) places.add(h.task(link).uri);
+            h.report("separate_files", places.size());
+            h.check(places.size() == 6, "two downloads share a file: " + places.size());
+            for (String link : links) h.check(digest(h, h.task(link).uri).equals(want), "damaged " + link);
+        } else if (name.equals("samename")) {
+            // Small files with one name that finish together: each must stay a file of its own.
+            Task.prefs(h.getTargetContext()).edit().putInt("max", 5).commit();
+            for (int round = 0; round < 4; round++) {
+                String[] links = new String[5];
+                for (int i = 0; i < 5; i++) links[i] = s + "/file/big.mp4?c=same" + round + "_" + i + run;
+                final String[] all = links;
+                for (String link : all) h.press(link, false, null, "720p");
+                java.util.Set<String> places = new java.util.HashSet<String>();
+                for (String link : all) {
+                    Task t = h.await(link, 300);
+                    h.check(t.state == Task.DONE, "failed: " + t.error);
+                    places.add(t.uri);
+                }
+                h.check(places.size() == 5, "round " + round + ": only " + places.size() + " separate files");
+                String want = serverSum("big.mp4");
+                for (String link : all) h.check(digest(h, h.task(link).uri).equals(want), "damaged " + link);
+            }
+            Task.prefs(h.getTargetContext()).edit().putInt("max", 2).commit();
+        } else if (name.equals("retry")) {
+            // The server answers "busy" twice; nothing is pressed again.
+            String link = s + "/flaky/big.mp4?c=retry" + run;
+            h.press(link, false, null, "720p");
+            Task t = h.await(link, 240);
+            h.check(t.state == Task.DONE, "did not recover by itself: " + t.error);
+            h.check(digest(h, t.uri).equals(serverSum("big.mp4")), "damaged");
+        } else if (name.equals("large")) {
+            String link = s + "/file/large.mp4?c=" + run;
+            h.press(link, false, null, "720p");
+            long began = SystemClock.uptimeMillis();
+            Task t = h.await(link, 900);
+            long took = SystemClock.uptimeMillis() - began;
+            h.check(t.state == Task.DONE, "download failed: " + t.error);
+            h.report("bytes", t.size);
+            h.report("seconds", took / 1000.0);
+            h.report("MBperSecondIncludingSave", t.size / 1000.0 / took);
+            h.check(t.size > 400000000L, "too small: " + t.size);
+            h.check(digest(h, t.uri).equals(serverSum("large.mp4")), "damaged");
+            h.getTargetContext().getContentResolver().delete(Uri.parse(t.uri), null, null);
+        } else if (name.equals("files")) {
+            UiCases.files(h);
         } else if (name.equals("safety")) {
             h.check(Safety.webAddress("https://example.com/a.mp4"), "https refused");
             for (String bad : new String[]{"file:///sdcard/a.mp4", "content://x/y", "javascript:alert(1)",
@@ -273,6 +347,28 @@ final class Cases {
         } else {
             throw new AssertionError("unknown case " + name);
         }
+    }
+
+    private static String serverSum(String file) throws Exception {
+        InputStream in = new URL(Harness.SERVER + "/__sha?f=" + file).openStream();
+        byte[] b = new byte[64];
+        int at = 0, n;
+        while (at < 64 && (n = in.read(b, at, 64 - at)) > 0) at += n;
+        in.close();
+        return new String(b, 0, at, "US-ASCII");
+    }
+
+    /** SHA-256 of a saved file, without keeping a second copy. */
+    private static String digest(Harness h, String uri) throws Exception {
+        MessageDigest d = MessageDigest.getInstance("SHA-256");
+        InputStream in = h.getTargetContext().getContentResolver().openInputStream(Uri.parse(uri));
+        byte[] b = new byte[65536];
+        int n;
+        while ((n = in.read(b)) > 0) d.update(b, 0, n);
+        in.close();
+        StringBuilder hex = new StringBuilder();
+        for (byte x : d.digest()) hex.append(String.format("%02x", x));
+        return hex.toString();
     }
 
     /** Waits until at least this much has arrived. */

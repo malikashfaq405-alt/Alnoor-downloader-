@@ -144,7 +144,10 @@ final class Task {
     static synchronized Task unfinished(Context c, String url, boolean audio, int height, int bitrate) {
         for (Task t : all(c)) {
             if (t.state != DONE && t.url.equals(url) && t.audioOnly == audio
-                    && (audio ? t.bitrate == bitrate : t.height == height)) return t;
+                    // Height 0 is "Original quality": the link has one video only, so a
+                    // choice made before that was known (720p, say) is the same file.
+                    && (audio ? t.bitrate == bitrate
+                    : t.height == height || t.height == 0 || height == 0)) return t;
         }
         return null;
     }

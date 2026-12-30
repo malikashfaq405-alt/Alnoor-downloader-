@@ -342,6 +342,7 @@ public class MainActivity extends Activity {
             TextView name = Ui.label(this, names[i], 11, color, i == current);
             name.setGravity(Gravity.CENTER);
             name.setSingleLine(true);
+            Ui.cap(name, 12);
             item.addView(name, new LinearLayout.LayoutParams(-1, -2));
             item.setContentDescription(names[i] + " tab");
             Ui.click(item, new Runnable() {
@@ -1226,9 +1227,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 5.0", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 6.0", new Runnable() {
             public void run() {
-                message("Alnoor Downloader 5.0", "Uses yt-dlp through youtubedl-android. Free software under "
+                message("Alnoor Downloader 6.0", "Uses yt-dlp through youtubedl-android. Free software under "
                         + "GPL-3.0, with no warranty.\n\nDRM-protected content is not supported. Download only "
                         + "content you have the right to save.");
             }
