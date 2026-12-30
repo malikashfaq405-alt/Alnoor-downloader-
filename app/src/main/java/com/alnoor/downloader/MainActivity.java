@@ -1226,9 +1226,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 5.0", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 6.0", new Runnable() {
             public void run() {
-                message("Alnoor Downloader 5.0", "Uses yt-dlp through youtubedl-android. Free software under "
+                message("Alnoor Downloader 6.0", "Uses yt-dlp through youtubedl-android. Free software under "
                         + "GPL-3.0, with no warranty.\n\nDRM-protected content is not supported. Download only "
                         + "content you have the right to save.");
             }

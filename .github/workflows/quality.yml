@@ -1,0 +1,62 @@
+name: Quality checks
+on:
+  push:
+    branches: [phase6]
+  workflow_dispatch:
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [perf, robust]
+    name: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.part == 'perf'
+        uses: actions/checkout@v4
+        with: { ref: phase2-baseline, path: base }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Throwaway key for the test build
+        run: |
+          mkdir -p signing
+          keytool -genkeypair -keystore signing/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Test"
+      - run: gradle --no-daemon -PtestAbi -PtestRelease assembleRelease assembleReleaseAndroidTest
+      - if: matrix.part == 'perf'
+        run: |
+          mkdir -p base/signing && cp signing/debug.keystore base/signing/
+          python3 test/baseline.py base
+          gradle --no-daemon -p base -PtestAbi assembleRelease assembleReleaseAndroidTest
+      - if: matrix.part == 'robust'
+        run: |
+          gradle --no-daemon lintRelease || echo "lint reported errors"
+          python3 - <<'P'
+          import collections, glob, xml.etree.ElementTree as E
+          for f in glob.glob('app/build/reports/lint-results*.xml'):
+              issues = E.parse(f).getroot().findall('issue')
+              print('LINT', collections.Counter(i.get('severity') for i in issues))
+              for i in issues:
+                  if i.get('severity') in ('Error', 'Fatal'):
+                      l = i.find('location')
+                      print('LINT', i.get('id'), l.get('file').split('/src/')[-1], l.get('line'), i.get('message')[:200])
+              print('LINT warnings by kind', collections.Counter(i.get('id') for i in issues if i.get('severity') == 'Warning'))
+          P
+      - run: mkdir -p results media && sh test/media.sh media
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disk-size: 8192M
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 test/${{ matrix.part }}.py media

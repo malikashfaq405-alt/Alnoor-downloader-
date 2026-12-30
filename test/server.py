@@ -1,5 +1,5 @@
 """Test server for the emulator runs: range / no-range / broken / slow files, HLS and a live stream."""
-import json, os, re, sys, threading, time
+import hashlib, json, os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -8,6 +8,7 @@ LOG = []
 LOCK = threading.Lock()
 DROPPED = {}
 LIVE = {}
+FLAKY = {}
 
 def note(**kw):
     kw['t'] = time.time()
@@ -43,6 +44,12 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/__log':
             with LOCK:
                 return self.reply(200, json.dumps(LOG).encode(), 'application/json')
+        if u.path == '/__sha':
+            h = hashlib.sha256()
+            with open(os.path.join(ROOT, os.path.basename(q['f'][0])), 'rb') as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
+            return self.reply(200, h.hexdigest().encode())
         parts = u.path.strip('/').split('/')
         kind, rel = parts[0], '/'.join(parts[1:])
         note(method=self.command, path=u.path, range=self.headers.get('Range'))
@@ -52,6 +59,14 @@ class H(BaseHTTPRequestHandler):
         if kind == 'cookie' and 'token=s3cret' not in (self.headers.get('Cookie') or ''):
             note(refused=u.path)
             return self.reply(403, b'no session')
+        # "flaky": busy for the first two requests of each link.
+        if kind == 'flaky':
+            with LOCK:
+                FLAKY[self.path] = FLAKY.get(self.path, 0) + 1
+                seen = FLAKY[self.path]
+            if seen <= 2:
+                note(busy=self.path)
+                return self.reply(503, b'busy')
         path = os.path.join(ROOT, rel)
         if not os.path.isfile(path):
             return self.reply(404, b'missing')
