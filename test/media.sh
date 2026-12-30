@@ -10,6 +10,7 @@ for h in 360 720; do
     -hls_time 2 -hls_playlist_type vod -hls_segment_filename $D/hls/$h/s%03d.ts $D/hls/$h/index.m3u8
 done
 printf '<!doctype html><title>Test video page</title><style>body{background:#fff;color:#000}@media(prefers-color-scheme:dark){body{background:#101214;color:#eee}}</style><meta name=viewport content="width=device-width"><h2>Test video page</h2><video src="big.mp4" autoplay muted loop playsinline controls style="width:100%%"></video>\n' > $D/page.html
+printf '<!DOCTYPE html><html><body>This is not a video</body></html>\n' > $D/fake.mp4
 mkdir -p $D/dash
 ffmpeg -loglevel error -y -i $D/big.mp4 -map 0:v -map 0:a -c copy -f dash -seg_duration 2 -use_template 1 -use_timeline 1 $D/dash/index.mpd
 printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\n360/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3500000,RESOLUTION=1280x720\n720/index.m3u8\n' > $D/hls/master.m3u8

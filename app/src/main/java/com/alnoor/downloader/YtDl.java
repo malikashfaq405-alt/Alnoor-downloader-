@@ -160,16 +160,18 @@ final class YtDl {
             }
         }
         if (mine) {
+            File jar = new File(c.getCacheDir(), lookup.id + ".cookies");
             try {
                 YoutubeDLRequest r = new YoutubeDLRequest(url);
-                if (from != null) headers(r, from.referer, from.agent, from.cookie);
+                if (from != null) headers(r, url, from.referer, from.agent, from.cookie, jar);
                 r.addOption("-J");
                 r.addOption("--no-playlist");
                 lookup.json = run(c, r, lookup.id);
-                keep(c, url, lookup.json);
+                if (from == null || from.cookie.length() == 0) keep(c, url, lookup.json);
             } catch (Exception e) {
                 lookup.error = e;
             } finally {
+                jar.delete();
                 synchronized (LOOKUPS) {
                     LOOKUPS.remove(url);
                 }
@@ -230,10 +232,13 @@ final class YtDl {
     }
 
     /** Some sites only serve their video to the browser that is showing the page. */
-    private static void headers(YoutubeDLRequest r, String referer, String agent, String cookie) {
+    private static void headers(YoutubeDLRequest r, String url, String referer, String agent, String cookie,
+                                File jar) throws IOException {
         if (referer.length() > 0) r.addOption("--referer", referer);
         if (agent.length() > 0) r.addOption("--user-agent", agent);
-        if (cookie.length() > 0) r.addOption("--add-header", "Cookie:" + cookie);
+        if (cookie.length() > 0 && Safety.cookieFile(jar, url, cookie) != null) {
+            r.addOption("--cookies", jar.getPath());
+        }
     }
 
     /** "12.34MiB" as a number of bytes. */
@@ -253,7 +258,7 @@ final class YtDl {
         return message.length() > 160 ? message.substring(0, 160) : message;
     }
 
-    private static YoutubeDLRequest request(Context c, Task t, File out, File saved) {
+    private static YoutubeDLRequest request(Context c, Task t, File out, File saved) throws IOException {
         YoutubeDLRequest r = saved == null ? new YoutubeDLRequest(t.url)
                 : new YoutubeDLRequest(Collections.<String>emptyList());
         if (saved != null) r.addOption("--load-info-json", saved.getPath());
@@ -267,7 +272,7 @@ final class YtDl {
             if (name.length() > 60) name = name.substring(0, 60);
         }
         r.addOption("-o", out.getPath() + "/" + name + ".%(ext)s");
-        headers(r, t.referer, t.agent, t.cookie);
+        headers(r, t.url, t.referer, t.agent, t.cookie, new File(out.getParentFile(), "cookies.txt"));
         r.addOption("-N", "4");
         r.addOption("--socket-timeout", "20");
         r.addOption("--retries", "10");
@@ -395,6 +400,7 @@ final class YtDl {
         } finally {
             Engine.leave(entered);
             finished[0] = true;
+            new File(work, "cookies.txt").delete();
         }
         if (control.stop) return t.live && control.finish ? recording(c, out) : null;
         File best = largest(out, false);

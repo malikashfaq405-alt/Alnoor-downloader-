@@ -21,6 +21,7 @@ public class Harness extends Instrumentation {
     private Bundle args;
     private final Bundle out = new Bundle();
     MainActivity activity;
+    Runnable opener;        // opens the download menu some other way than pasting
 
     @Override
     public void onCreate(Bundle a) {
@@ -67,7 +68,9 @@ public class Harness extends Instrumentation {
 
     /** Pastes the link and presses "Download Now"; "late" first waits for the quality check to finish. */
     void press(final String link, boolean late, String mark, String choose) throws Exception {
-        main(new Runnable() {
+        final Runnable way = opener;
+        opener = null;
+        main(way != null ? way : new Runnable() {
             public void run() {
                 activity.submit(link);
             }

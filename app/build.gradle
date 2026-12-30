@@ -7,16 +7,31 @@ android {
         applicationId 'com.alnoor.downloader'
         minSdk 29
         targetSdk 33
-        versionCode 13
-        versionName '4.1'
+        versionCode 14
+        versionName '5.0'
         testInstrumentationRunner 'com.alnoor.downloader.Harness'
     }
+    // The release key is never in the repository: CI provides it (see .github/workflows/build.yml).
+    def key = rootProject.file('signing/debug.keystore')
     signingConfigs {
         debug {
-            def key = rootProject.file('signing/debug.keystore')
             if (key.exists()) storeFile key
         }
+        release {
+            storeFile key.exists() ? key : signingConfigs.debug.storeFile
+            storePassword System.getenv('ALNOOR_STORE_PASSWORD') ?: 'android'
+            keyAlias System.getenv('ALNOOR_KEY_ALIAS') ?: 'androiddebugkey'
+            keyPassword System.getenv('ALNOOR_KEY_PASSWORD') ?: 'android'
+        }
     }
+    buildTypes {
+        release {
+            debuggable false
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    if (project.hasProperty('testRelease')) testBuildType 'release'     // test what users get
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -37,4 +52,13 @@ android {
 dependencies {
     implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
     implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+
+    // The engine library asks for older releases of these that have published security advisories.
+    constraints {
+        implementation 'com.fasterxml.jackson.core:jackson-databind:2.12.7.1'
+        implementation 'com.fasterxml.jackson.core:jackson-core:2.12.7'
+        implementation 'com.fasterxml.jackson.core:jackson-annotations:2.12.7'
+        implementation 'commons-io:commons-io:2.14.0'
+        implementation 'org.apache.commons:commons-compress:1.21'
+    }
 }

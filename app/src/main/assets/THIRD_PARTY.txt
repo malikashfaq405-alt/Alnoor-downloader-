@@ -1,0 +1,26 @@
+Alnoor Downloader is free software under the GNU General Public License version 3, with no warranty.
+Source code: https://github.com/malikashfaq405-alt/Alnoor-downloader-
+
+Components built into the app:
+
+youtubedl-android (GPL-3.0)
+https://github.com/yausername/youtubedl-android
+
+yt-dlp (The Unlicense; some bundled parts under other free licences)
+https://github.com/yt-dlp/yt-dlp
+
+FFmpeg (LGPL-2.1 or later; GPL for builds with GPL parts)
+https://ffmpeg.org  -  source used: see youtubedl-android
+
+Python (Python Software Foundation License)
+https://www.python.org
+
+Libraries used by youtubedl-android: Apache Commons IO and Compress (Apache-2.0),
+Jackson (Apache-2.0), Kotlin standard library (Apache-2.0).
+AndroidX libraries (Apache-2.0), also pulled in by youtubedl-android.
+
+QuickJS (MIT), used by yt-dlp to run website scripts
+https://bellard.org/quickjs/
+
+The FFmpeg package also carries codec and support libraries (for example x264, LAME,
+libvpx, libwebp), each under its own licence.

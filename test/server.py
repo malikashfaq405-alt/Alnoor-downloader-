@@ -48,6 +48,10 @@ class H(BaseHTTPRequestHandler):
         note(method=self.command, path=u.path, range=self.headers.get('Range'))
         if kind == 'live':
             return self.live(rel)
+        # "cookie": only for a browser session that has the right cookie.
+        if kind == 'cookie' and 'token=s3cret' not in (self.headers.get('Cookie') or ''):
+            note(refused=u.path)
+            return self.reply(403, b'no session')
         path = os.path.join(ROOT, rel)
         if not os.path.isfile(path):
             return self.reply(404, b'missing')
@@ -100,6 +104,8 @@ class H(BaseHTTPRequestHandler):
                 note(sent=u.path, n=len(chunk))
                 if kind == 'slow':
                     time.sleep(0.25)
+                elif kind == 'crawl':
+                    time.sleep(1.0)
 
     def live(self, rel):
         """A live playlist that grows by one 2-second segment every 2 seconds."""

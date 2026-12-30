@@ -102,9 +102,6 @@ public class MainActivity extends Activity {
         cards = new Cards(this);
         frame();
         show(state == null ? HOME : state.getInt("screen", HOME));
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-        }
         YtDl.refreshInBackground(getApplicationContext());
         recover();
         if (state == null) handleShare(getIntent());
@@ -702,6 +699,7 @@ public class MainActivity extends Activity {
                                 chosen.clear();
                                 selecting = false;
                                 openDownloads();
+                                askNotifications();
                             }
                         });
             }
@@ -819,6 +817,10 @@ public class MainActivity extends Activity {
 
     void download(String url, String title, String image, final Browser.Page from) {
         if (isFinishing() || isDestroyed()) return;     // nothing to show the options on
+        if (!Safety.webAddress(url)) {
+            toast("Invalid link. Please paste a valid video or audio URL.");
+            return;
+        }
         if (!Ui.online(this)) {
             toast("No Internet Connection. Please check your network and try again.");
             return;
@@ -849,6 +851,7 @@ public class MainActivity extends Activity {
                         Task.add(MainActivity.this, t);
                         DownloadService.start(MainActivity.this, t);
                         toast("Download started");
+                        askNotifications();
                         if (screen != BROWSER) openDownloads();
                     }
                 });
@@ -1076,6 +1079,14 @@ public class MainActivity extends Activity {
         else DownloadService.delete(DownloadService.work(this, t));
         Task.remove(this, t);
         Task.save(this);
+        DownloadService.forget(this, t);
+    }
+
+    /** Android 13 asks the user first; asked once, when there is a download to report on. */
+    private void askNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || Task.prefs(this).getBoolean("askedNotify", false)) return;
+        Task.prefs(this).edit().putBoolean("askedNotify", true).apply();
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     }
 
     void open(String uri, String mime) {
@@ -1173,6 +1184,25 @@ public class MainActivity extends Activity {
             }
         });
 
+        list.addView(Ui.section(this, "Privacy & background", null, null));
+        setting(list, "Clear Browser Data", "Sign-ins, cookies and cache of the built-in browser", new Runnable() {
+            public void run() {
+                confirm("Clear browser data?", "You will be signed out of websites in the built-in browser.",
+                        new Runnable() {
+                            public void run() {
+                                clearBrowser();
+                            }
+                        });
+            }
+        });
+        setting(list, "Background & Notifications", "If your phone stops downloads, allow background use here",
+                new Runnable() {
+                    public void run() {
+                        startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
+                                Uri.parse("package:" + getPackageName())));
+                    }
+                });
+
         list.addView(Ui.section(this, "App", null, null));
         setting(list, "Update YouTube engine", "Use this if downloads or search stop working", new Runnable() {
             public void run() {
@@ -1196,14 +1226,51 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 4.1", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 5.0", new Runnable() {
             public void run() {
-                message("Alnoor Downloader 4.1", "Uses yt-dlp through youtubedl-android. Free software under "
+                message("Alnoor Downloader 5.0", "Uses yt-dlp through youtubedl-android. Free software under "
                         + "GPL-3.0, with no warranty.\n\nDRM-protected content is not supported. Download only "
                         + "content you have the right to save.");
             }
         });
+        setting(list, "Open-source Licences", "GPL-3.0 and the components used", new Runnable() {
+            public void run() {
+                choose("Licences", new String[]{"Components and source code", "GNU GPL version 3"}, new Pick() {
+                    public void on(int which) {
+                        String file = which == 0 ? "THIRD_PARTY.txt" : "LICENSE.txt";
+                        message(which == 0 ? "Components" : "GNU GPL v3", asset(file));
+                    }
+                });
+            }
+        });
         return page;
+    }
+
+    private String asset(String name) {
+        try {
+            java.io.InputStream in = getAssets().open(name);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            in.close();
+            return out.toString("UTF-8");
+        } catch (java.io.IOException e) {
+            return "Not available";
+        }
+    }
+
+    private void clearBrowser() {
+        android.webkit.CookieManager.getInstance().removeAllCookies(null);
+        android.webkit.CookieManager.getInstance().flush();
+        android.webkit.WebStorage.getInstance().deleteAllData();
+        android.webkit.WebView web = new android.webkit.WebView(this);
+        web.clearCache(true);
+        web.destroy();
+        browser = null;                 // its history goes too
+        for (Task t : Task.snapshot(this)) if (t.control == null) t.cookie = "";
+        Task.save(this);
+        toast("Browser data cleared");
     }
 
     private void appearance(LinearLayout list, final String mode, String title, String value) {

@@ -38,6 +38,8 @@ final class Cards {
         if (e.contains("403") || e.contains("forbidden")) return "This website does not allow downloading this file.";
         if (e.contains("404") || e.contains("no longer on the server")) return "The file is no longer on the server.";
         if (e.contains("storage") || e.contains("no space")) return "Not enough storage space on your phone.";
+        if (e.contains("unsupported file")) return "This is not a video or audio file, so it was not saved.";
+        if (e.contains("unsafe redirect")) return "The website redirected to an unsafe address.";
         if (e.contains("unsupported url")) return "This link is not supported.";
         if (e.contains("drm")) return "This video is protected and cannot be downloaded.";
         if (e.contains("private") || e.contains("sign in") || e.contains("log in")) {

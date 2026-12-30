@@ -85,15 +85,18 @@ final class Direct {
             h.setRequestProperty("Range", "bytes=" + from + "-" + (to >= 0 ? String.valueOf(to) : ""));
             if (from > 0 && tag.length() > 0) h.setRequestProperty("If-Range", tag);
             if (t.agent.length() > 0) h.setRequestProperty("User-Agent", t.agent);
-            if (t.referer.length() > 0) h.setRequestProperty("Referer", t.referer);
+            // Neither is sent over plain HTTP when the link itself was HTTPS.
+            boolean safe = !t.url.regionMatches(true, 0, "https:", 0, 6) || "https".equals(url.getProtocol());
+            if (t.referer.length() > 0 && safe) h.setRequestProperty("Referer", t.referer);
             // Cookies belong to the site they came from and are not sent on to another one.
-            if (t.cookie.length() > 0 && url.getHost().equalsIgnoreCase(firstHost)) {
+            if (t.cookie.length() > 0 && safe && url.getHost().equalsIgnoreCase(firstHost)) {
                 h.setRequestProperty("Cookie", t.cookie);
             }
             int code = h.getResponseCode();
             if (code >= 300 && code < 400 && h.getHeaderField("Location") != null) {
                 address = new URL(url, h.getHeaderField("Location")).toString();
                 h.disconnect();
+                if (!Safety.redirectAllowed(url.toString(), address)) throw new Fatal("Unsafe redirect blocked");
                 continue;
             }
             return h;
@@ -378,8 +381,8 @@ final class Direct {
             if (!t.fixedName) name = URLDecoder.decode(name.replace("+", "%2B"), "UTF-8");
         } catch (Exception ignored) {
         }
-        name = name.replaceAll("[\\\\/:*?\"<>|%\\p{Cntrl}]", "_");
+        name = Safety.fileName(name.replace('%', '_'));
         if (name.length() > 60) name = name.substring(0, 60);
-        return (name.length() == 0 ? "video" : name) + extension;
+        return name + extension;
     }
 }
