@@ -394,8 +394,7 @@ public class DownloadService extends Service {
                 + "/" + Task.folder(this));
         v.put("is_pending", 1);
         Uri base = audio ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-        Uri uri = getContentResolver().insert(base, v);
-        if (uri == null) throw new IOException("Cannot create the file on this phone");
+        Uri uri = create(base, v, name);
         boolean ok = false;
         try {
             InputStream in = new FileInputStream(file);
@@ -420,6 +419,27 @@ public class DownloadService extends Service {
             if (!ok) getContentResolver().delete(uri, null, null);
         }
         return uri;
+    }
+
+    /**
+     * Android 10 refuses a name its media index still lists, even after the file itself is gone,
+     * so try numbered names and finally one that cannot have been used.
+     */
+    private Uri create(Uri base, ContentValues v, String name) throws IOException {
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        RuntimeException refused = null;
+        for (int i = 0; i <= 6; i++) {
+            if (i > 0) v.put("_display_name", stem + " (" + (i < 6 ? i : System.currentTimeMillis()) + ")" + extension);
+            try {
+                Uri uri = getContentResolver().insert(base, v);
+                if (uri != null) return uri;
+            } catch (RuntimeException e) {
+                refused = e;
+            }
+        }
+        throw new IOException("Cannot create the file on this phone", refused);
     }
 
     /** Notification channels are API 26; reflection also lets this build against an older SDK jar. */
