@@ -103,6 +103,23 @@ final class Task {
         return new ArrayList<Task>(all(c));
     }
 
+    private static boolean saving;
+
+    /** Writes the list once, shortly, however many times this is asked in a row. */
+    static synchronized void saveSoon(Context c) {
+        if (saving) return;
+        saving = true;
+        final Context app = c.getApplicationContext();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            public void run() {
+                synchronized (Task.class) {
+                    saving = false;
+                    save(app);
+                }
+            }
+        }, 200);
+    }
+
     static synchronized void save(Context c) {
         JSONArray a = new JSONArray();
         try {

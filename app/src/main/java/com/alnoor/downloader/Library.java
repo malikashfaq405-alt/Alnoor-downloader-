@@ -10,11 +10,12 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -35,11 +36,13 @@ final class Library {
     private int tab;
     private String playlist;            // the open playlist, or null
     private boolean expanded;           // the "Downloading" drop-down
-    private ScrollView scroller;
     private LinearLayout running;       // the "Downloading" section
     private LinearLayout saved;         // tabs and finished files
+    private Ui.Rows<Object> rows;       // saved files, or every download when the drop-down is open
+    private final List<Object> files = new ArrayList<Object>();
+    private ListView scroller;
     private String shown = "";
-    private int finishedCount, keepY;
+    private int finishedCount, keepRow, keepTop;
 
     Library(MainActivity activity) {
         a = activity;
@@ -98,14 +101,32 @@ final class Library {
         final List<Item> videos = query(false), audios = query(true);
         LinearLayout page = Ui.column(a);
         page.addView(a.header("Library"));
-        scroller = new ScrollView(a);
+        scroller = Ui.list(a);
         LinearLayout body = Ui.column(a);
-        scroller.addView(body);
+        scroller.addHeaderView(body, null, false);
+        rows = new Ui.Rows<Object>() {
+            @Override
+            public View getView(int i, View old, ViewGroup parent) {
+                FrameLayout space = new FrameLayout(a);
+                Object item = items.get(i);
+                if (item instanceof Task) {
+                    space.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), 0);
+                    space.addView(a.taskCard((Task) item));
+                } else {
+                    space.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), 0);
+                    space.addView(row((Item) item));
+                }
+                return space;
+            }
+        };
+        scroller.setAdapter(rows);
+        scroller.setPadding(0, 0, 0, Ui.dp(a, 12));
         page.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
         running = Ui.column(a);
         body.addView(running);
         saved = Ui.column(a);
         body.addView(saved);
+        files.clear();
         LinearLayout tabs = Ui.row(a);
         tabs.setBackgroundColor(Ui.CARD);
         String[] names = {"Videos (" + videos.size() + ")", "Audio (" + audios.size() + ")", "Playlists"};
@@ -142,7 +163,7 @@ final class Library {
             playlists(list, all);
         } else {
             List<Item> items = tab == 0 ? videos : audios;
-            for (Item i : items) list.addView(row(i), Ui.margin(a, 0, 8, 0, 0));
+            files.addAll(items);
             if (items.isEmpty()) {
                 a.empty(list, R.drawable.i_playbox, "No saved media", "Go to Downloads", new Runnable() {
                     public void run() {
@@ -153,14 +174,8 @@ final class Library {
         }
         finishedCount = finished();
         tick(true);
-        final ScrollView view = scroller;
-        final int y = keepY;
-        keepY = 0;
-        view.post(new Runnable() {
-            public void run() {
-                view.scrollTo(0, y);
-            }
-        });
+        scroller.setSelectionFromTop(keepRow, keepTop);
+        keepRow = keepTop = 0;
         return page;
     }
 
@@ -174,7 +189,9 @@ final class Library {
     void tick(boolean force) {
         if (running == null) return;
         if (!force && finished() != finishedCount) {
-            keepY = scroller.getScrollY();
+            keepRow = scroller.getFirstVisiblePosition();
+            View first = scroller.getChildAt(0);
+            keepTop = first == null ? 0 : first.getTop();
             a.redraw();
             return;
         }
@@ -186,7 +203,10 @@ final class Library {
         for (Task t : Task.snapshot(a)) if (t.state != Task.DONE) open.add(t);
         if (open.isEmpty()) expanded = false;
         saved.setVisibility(expanded ? View.GONE : View.VISIBLE);
-        if (open.isEmpty()) return;
+        if (open.isEmpty()) {
+            rows.show(files);
+            return;
+        }
         LinearLayout head = Ui.row(a);
         head.setBackgroundColor(Ui.CARD);
         head.setPadding(Ui.dp(a, 14), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
@@ -201,7 +221,7 @@ final class Library {
             public void run() {
                 expanded = !expanded;
                 tick(true);
-                scroller.scrollTo(0, 0);
+                scroller.setSelection(0);
             }
         });
         if (a.marking) running.addView(a.markBar());
@@ -214,8 +234,12 @@ final class Library {
                 break;
             }
         }
-        int count = expanded ? open.size() : 1;
-        for (int i = 0; i < count; i++) running.addView(a.taskCard(open.get(i)), Ui.margin(a, 12, 8, 12, 0));
+        if (expanded) {
+            rows.show(new ArrayList<Object>(open));
+        } else {
+            running.addView(a.taskCard(open.get(0)), Ui.margin(a, 12, 8, 12, 0));
+            rows.show(files);
+        }
         View gap = new View(a);
         running.addView(gap, new LinearLayout.LayoutParams(-1, Ui.dp(a, 10)));
     }

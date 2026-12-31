@@ -3,20 +3,22 @@ package com.alnoor.downloader;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -45,7 +47,7 @@ final class Finder {
         final List<YouTube.Video> videos = new ArrayList<YouTube.Video>();
         String next, message = "";
         boolean loading, more;
-        int limit = PAGE, scroll, request;
+        int limit = PAGE, scroll, top, request;
     }
 
     /** One search, or one opened playlist with the search it was opened from. */
@@ -66,7 +68,9 @@ final class Finder {
     private final MainActivity a;
     private final Handler handler = new Handler();
     private Session now;
-    private ScrollView scroll;
+    private ListView scroll;
+    private Ui.Rows<YouTube.Video> adapter;
+    private FrameLayout barSlot;
     private Session scrollOf;
     private int scrollTab;
 
@@ -144,13 +148,29 @@ final class Finder {
     private void stopSelecting() {
         now.selecting = false;
         now.chosen.clear();
-        redraw();
+        ticked();
     }
 
     /** Notes how far down the list is, before it is taken off the screen. */
     void remember() {
-        if (scroll != null && scrollOf != null) scrollOf.pages[scrollTab].scroll = scroll.getScrollY();
+        notePlace();
         scroll = null;
+    }
+
+    private void notePlace() {
+        if (scroll == null || scrollOf == null) return;
+        Page page = scrollOf.pages[scrollTab];
+        page.scroll = scroll.getFirstVisiblePosition();
+        View first = scroll.getChildAt(0);
+        page.top = first == null ? 0 : first.getTop() - scroll.getPaddingTop();
+    }
+
+    /** A tick changes only the rows and the bar under them, not the whole screen. */
+    private void ticked() {
+        if (!a.showingResults() || adapter == null) return;
+        barSlot.removeAllViews();
+        if (now.selecting) barSlot.addView(selectionBar());
+        adapter.notifyDataSetChanged();
     }
 
     private void redraw() {
@@ -339,32 +359,26 @@ final class Finder {
         line.setBackgroundColor(Ui.LINE);
         screen.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
 
-        final ScrollView list = new ScrollView(a);
-        LinearLayout rows = Ui.column(a);
-        rows.setPadding(dp(8), dp(4), dp(8), dp(12));
-        list.addView(rows);
+        final ListView list = Ui.list(a);
+        list.setPadding(dp(8), dp(4), dp(8), dp(12));
+        list.setDivider(new ColorDrawable(Ui.LINE));
+        list.setDividerHeight(dp(1));
+        list.setFooterDividersEnabled(false);
+        LinearLayout foot = Ui.column(a);
         FrameLayout area = new FrameLayout(a);
         area.addView(list, new FrameLayout.LayoutParams(-1, -1));
         area.addView(Suggest.attach(a, input, false), new FrameLayout.LayoutParams(-1, -2));
         screen.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        if (a.offline && page.videos.isEmpty()) a.offlineCard(rows);
-        for (YouTube.Video v : page.videos) {
-            rows.addView(row(v));
-            View under = new View(a);
-            under.setBackgroundColor(Ui.LINE);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(1));
-            p.leftMargin = p.rightMargin = dp(4);
-            rows.addView(under, p);
-        }
+        if (a.offline && page.videos.isEmpty()) a.offlineCard(foot);
         if (page.message.length() > 0 && !(a.offline && page.videos.isEmpty())) {
-            if (page.loading) rows.addView(new ProgressBar(a), Ui.margin(a, 0, 24, 0, 0));
+            if (page.loading) foot.addView(new ProgressBar(a), Ui.margin(a, 0, 24, 0, 0));
             TextView t = Ui.label(a, page.message, 13, Ui.GREY, false);
             t.setGravity(Gravity.CENTER);
-            rows.addView(t, Ui.margin(a, 0, 10, 0, 0));
+            foot.addView(t, Ui.margin(a, 0, 10, 0, 0));
         }
         if (page.more && !page.loading && !page.videos.isEmpty()) {
-            rows.addView(Ui.button(a, "Load more results", false, new Runnable() {
+            foot.addView(Ui.button(a, "Load more results", false, new Runnable() {
                 public void run() {
                     remember();
                     page.limit += PAGE;
@@ -372,7 +386,20 @@ final class Finder {
                 }
             }), Ui.margin(a, 0, 12, 0, 0));
         }
-        if (s.selecting) screen.addView(selectionBar());
+        list.addFooterView(foot, null, false);
+        adapter = new Ui.Rows<YouTube.Video>() {
+            @Override
+            public View getView(int i, View old, ViewGroup parent) {
+                Row row = old != null ? (Row) old.getTag() : new Row();
+                row.bind(items.get(i));
+                return row.view;
+            }
+        };
+        list.setAdapter(adapter);
+        adapter.show(page.videos);
+        barSlot = new FrameLayout(a);
+        screen.addView(barSlot);
+        if (s.selecting) barSlot.addView(selectionBar());
         // Brought back, or a tab, with nothing read yet: read it now.
         if (page.videos.isEmpty() && !page.loading && page.message.length() == 0 && !a.offline) {
             handler.post(new Runnable() {
@@ -384,12 +411,7 @@ final class Finder {
         scroll = list;
         scrollOf = s;
         scrollTab = s.tab;
-        final int y = page.scroll;
-        list.post(new Runnable() {
-            public void run() {
-                list.scrollTo(0, y);
-            }
-        });
+        list.setSelectionFromTop(page.scroll, page.top);
         return screen;
     }
 
@@ -426,104 +448,122 @@ final class Finder {
                 : "https://www.youtube.com/playlist?list=" + v.id;
     }
 
-    private View row(final YouTube.Video v) {
-        final Session s = now;
-        final boolean ticked = s.chosen.containsKey(v.id);
-        LinearLayout row = Ui.row(a);
-        row.setPadding(dp(4), dp(8), 0, dp(8));
-        if (ticked) row.setBackground(Ui.shape(a, Ui.TINT, 12, 0));
-        if (s.selecting) {
-            CheckBox box = new CheckBox(a);
+    /** One result's views, made once and then filled again for whichever result scrolls into sight. */
+    private final class Row {
+        final LinearLayout view = Ui.row(a);
+        final CheckBox box = new CheckBox(a);
+        final ImageView sign = Ui.icon(a, R.drawable.i_list, 0xFFFFFFFF);
+        final ImageView picture = new ImageView(a);
+        final TextView length = a.durationBadge("");
+        final FrameLayout frame = new FrameLayout(a);
+        final TextView title, info, chevron;
+        final LinearLayout get = Ui.column(a);
+        final ImageView more = Ui.icon(a, R.drawable.i_more, Ui.TEXT);
+
+        Row() {
+            view.setTag(this);
+            view.setPadding(dp(4), dp(8), 0, dp(8));
             box.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
-            box.setChecked(ticked);
             box.setClickable(false);
             box.setFocusable(false);
-            row.addView(box);
-        }
-        int width = a.getResources().getConfiguration().screenWidthDp < 360 ? 96 : 112;
-        FrameLayout frame = new FrameLayout(a);
-        boolean mix = v.id.startsWith("RD");
-        if (v.playlist && !mix) {
-            frame.setBackground(Ui.shape(a, Ui.TINT, 10, 0));
-            ImageView sign = Ui.icon(a, R.drawable.i_list, 0xFFFFFFFF);
+            view.addView(box);
+            int width = a.getResources().getConfiguration().screenWidthDp < 360 ? 96 : 112;
             sign.setBackground(Ui.shape(a, 0xFF5B2BE0, 8, 0));
             sign.setPadding(dp(7), dp(7), dp(7), dp(7));
             frame.addView(sign, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
-        } else {
-            ImageView picture = new ImageView(a);
-            Ui.picture(a, v.image, picture);
             frame.addView(picture, new FrameLayout.LayoutParams(-1, -1));
-            if (v.length.length() > 0) {
-                FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM);
-                p.setMargins(0, 0, dp(3), dp(3));
-                frame.addView(a.durationBadge(v.length), p);
+            FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM);
+            corner.setMargins(0, 0, dp(3), dp(3));
+            frame.addView(length, corner);
+            view.addView(frame, new LinearLayout.LayoutParams(dp(width), dp(width * 9 / 14)));
+
+            LinearLayout texts = Ui.column(a);
+            texts.setPadding(dp(10), 0, dp(4), 0);
+            title = Ui.label(a, "", 13, Ui.TEXT, true);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(title);
+            info = Ui.label(a, "", 11, Ui.GREY, false);
+            info.setSingleLine(true);
+            info.setEllipsize(TextUtils.TruncateAt.END);
+            if (width < 112) {
+                Ui.cap(title, 13);
+                Ui.cap(info, 11);
             }
+            texts.addView(info);
+            view.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+            chevron = Ui.label(a, "\u203A", 22, Ui.TEXT, false);
+            view.addView(chevron);
+
+            get.setGravity(Gravity.CENTER_HORIZONTAL);
+            get.setPadding(dp(4), 0, 0, 0);
+            ImageView arrow = Ui.icon(a, R.drawable.n_download, 0xFFFFFFFF);
+            arrow.setBackground(Ui.shape(a, Ui.FILL, 19, 0));
+            arrow.setPadding(dp(8), dp(8), dp(8), dp(8));
+            get.addView(arrow, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            TextView word = Ui.label(a, "Download", 10, Ui.GREEN, true);
+            Ui.cap(word, 11);
+            get.addView(word, new LinearLayout.LayoutParams(-2, -2));
+            view.addView(get);
+            more.setPadding(dp(3), dp(13), dp(3), dp(13));
+            view.addView(more, new LinearLayout.LayoutParams(dp(26), dp(48)));
         }
-        row.addView(frame, new LinearLayout.LayoutParams(dp(width), dp(width * 9 / 14)));
 
-        LinearLayout texts = Ui.column(a);
-        texts.setPadding(dp(10), 0, dp(4), 0);
-        TextView title = Ui.label(a, v.title, 13, Ui.TEXT, true);
-        title.setMaxLines(2);
-        if (width < 112) Ui.cap(title, 13);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(title);
-        String about = !v.playlist ? v.info : "Playlist" + (mix ? " \u2022 Mix"
-                : v.info.length() > 0 && !v.info.equals("Playlist") ? " \u2022 " + v.info : "");
-        TextView info = Ui.label(a, about, 11, Ui.GREY, false);
-        info.setSingleLine(true);
-        if (width < 112) Ui.cap(info, 11);
-        info.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(info);
-        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        if (v.playlist && !mix) row.addView(Ui.label(a, "\u203A", 22, Ui.TEXT, false));
-
-        LinearLayout get = Ui.column(a);
-        get.setGravity(Gravity.CENTER_HORIZONTAL);
-        get.setPadding(dp(4), 0, 0, 0);
-        ImageView arrow = Ui.icon(a, R.drawable.n_download, 0xFFFFFFFF);
-        arrow.setBackground(Ui.shape(a, Ui.FILL, 19, 0));
-        arrow.setPadding(dp(8), dp(8), dp(8), dp(8));
-        get.addView(arrow, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        TextView word = Ui.label(a, "Download", 10, Ui.GREEN, true);
-        Ui.cap(word, 11);
-        get.addView(word, new LinearLayout.LayoutParams(-2, -2));
-        get.setContentDescription("Download " + v.title);
-        Ui.click(get, new Runnable() {
-            public void run() {
-                if (v.playlist) takeAll(java.util.Collections.singletonList(v), false);
-                else a.download(link(v), v.title, v.image);
+        void bind(final YouTube.Video v) {
+            final Session s = now;
+            boolean ticked = s.chosen.containsKey(v.id);
+            boolean mix = v.id.startsWith("RD");
+            final boolean tile = v.playlist && !mix;
+            view.setBackground(ticked ? Ui.shape(a, Ui.TINT, 12, 0) : null);
+            box.setVisibility(s.selecting ? View.VISIBLE : View.GONE);
+            box.setChecked(ticked);
+            box.jumpDrawablesToCurrentState();      // no animation when the row is used again
+            sign.setVisibility(tile ? View.VISIBLE : View.GONE);
+            picture.setVisibility(tile ? View.GONE : View.VISIBLE);
+            length.setVisibility(!tile && v.length.length() > 0 ? View.VISIBLE : View.GONE);
+            length.setText(v.length);
+            if (tile) {
+                picture.setTag(null);
+                frame.setBackground(Ui.shape(a, Ui.TINT, 10, 0));
+            } else {
+                frame.setBackground(null);
+                Ui.picture(a, v.image, picture);
             }
-        });
-        row.addView(get);
-        ImageView more = Ui.tap(a, R.drawable.i_more, Ui.TEXT, "More for " + v.title, new Runnable() {
-            public void run() {
-                menu(v);
-            }
-        });
-        more.setPadding(dp(3), dp(13), dp(3), dp(13));
-        row.addView(more, new LinearLayout.LayoutParams(dp(26), dp(48)));
-
-        Ui.click(row, new Runnable() {
-            public void run() {
-                if (s.selecting) {
-                    if (s.chosen.remove(v.id) == null) s.chosen.put(v.id, v);
-                    remember();
-                    redraw();
-                } else if (v.playlist) openPlaylist(v);
-                else a.download(link(v), v.title, v.image);
-            }
-        });
-        row.setOnLongClickListener(new View.OnLongClickListener() {
-            public boolean onLongClick(View view) {
-                s.selecting = true;
-                s.chosen.put(v.id, v);
-                remember();
-                redraw();
-                return true;
-            }
-        });
-        return row;
+            title.setText(v.title);
+            info.setText(!v.playlist ? v.info : "Playlist" + (mix ? " \u2022 Mix"
+                    : v.info.length() > 0 && !v.info.equals("Playlist") ? " \u2022 " + v.info : ""));
+            chevron.setVisibility(tile ? View.VISIBLE : View.GONE);
+            get.setContentDescription("Download " + v.title);
+            Ui.click(get, new Runnable() {
+                public void run() {
+                    if (v.playlist) takeAll(java.util.Collections.singletonList(v), false);
+                    else a.download(link(v), v.title, v.image);
+                }
+            });
+            more.setContentDescription("More for " + v.title);
+            Ui.click(more, new Runnable() {
+                public void run() {
+                    menu(v);
+                }
+            });
+            Ui.click(view, new Runnable() {
+                public void run() {
+                    if (s.selecting) {
+                        if (s.chosen.remove(v.id) == null) s.chosen.put(v.id, v);
+                        ticked();
+                    } else if (v.playlist) openPlaylist(v);
+                    else a.download(link(v), v.title, v.image);
+                }
+            });
+            view.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View pressed) {
+                    s.selecting = true;
+                    s.chosen.put(v.id, v);
+                    ticked();
+                    return true;
+                }
+            });
+        }
     }
 
     private void menu(final YouTube.Video v) {
@@ -569,8 +609,7 @@ final class Finder {
                         s.chosen.clear();
                         int n = Math.min(all.size(), Integer.parseInt(value));
                         for (int i = 0; i < n; i++) s.chosen.put(all.get(i).id, all.get(i));
-                        remember();
-                        redraw();
+                        ticked();
                     }
                 }, InputType.TYPE_CLASS_NUMBER);
             }
@@ -616,24 +655,42 @@ final class Finder {
         return line;
     }
 
-    /** Videos are taken as they are; a playlist is read first, and each of its videos is taken. */
+    /** One quality is asked for all of them, at once; playlists are read afterwards, behind the scenes. */
     private void takeAll(final List<YouTube.Video> picked, final boolean selection) {
-        final Session s = now;
-        boolean lists = false;
-        for (YouTube.Video v : picked) lists |= v.playlist;
-        if (!lists) {
-            choose(s, picked, selection);
-            return;
-        }
-        if (!Ui.online(a)) {
+        int lists = 0;
+        for (YouTube.Video v : picked) if (v.playlist) lists++;
+        final boolean read = lists > 0;
+        if (read && !Ui.online(a)) {
             a.toast("No Internet Connection. Please check your network and try again.");
             return;
         }
-        a.toast("Reading playlist...");
+        final Session s = now;
+        String what = !read ? picked.size() == 1 ? "1 video" : picked.size() + " videos"
+                : picked.size() == 1 ? "Playlist" : picked.size() + " selected";
+        Sheet.forMany(a, what, new Sheet.Choice() {
+            public void on(boolean audio, int height, int bitrate, String label, String title, String image) {
+                if (selection) {
+                    s.selecting = false;
+                    s.chosen.clear();
+                    ticked();
+                }
+                if (read) readThenTake(picked, audio, height, bitrate, label);
+                else {
+                    a.enqueue(picked, audio, height, bitrate, label);
+                    a.drawNav();
+                }
+            }
+        });
+    }
+
+    private void readThenTake(final List<YouTube.Video> picked, final boolean audio, final int height,
+                              final int bitrate, final String label) {
+        a.toast("Reading playlist... downloads will start shortly");
         final Context app = a.getApplicationContext();
         new Thread() {
             @Override
             public void run() {
+                Ui.stepBack();
                 final LinkedHashMap<String, YouTube.Video> all = new LinkedHashMap<String, YouTube.Video>();
                 String problem = null;
                 for (YouTube.Video v : picked) {
@@ -650,36 +707,25 @@ final class Finder {
                 final String error = problem;
                 handler.post(new Runnable() {
                     public void run() {
-                        if (a.isFinishing() || a.isDestroyed() || now != s) return;
+                        if (a.isFinishing() || a.isDestroyed()) return;
                         if (error != null) a.toast(error);
-                        else if (all.isEmpty()) a.toast("This playlist has no videos to download");
-                        else choose(s, new ArrayList<YouTube.Video>(all.values()), selection);
+                        if (all.isEmpty()) {
+                            if (error == null) a.toast("This playlist has no videos to download");
+                            return;
+                        }
+                        a.enqueue(new ArrayList<YouTube.Video>(all.values()), audio, height, bitrate, label);
+                        a.drawNav();
                     }
                 });
             }
         }.start();
     }
 
-    /** One quality is asked for all of them. */
-    private void choose(final Session s, final List<YouTube.Video> videos, final boolean selection) {
-        Sheet.forMany(a, videos.size(), new Sheet.Choice() {
-            public void on(boolean audio, int height, int bitrate, String label, String title, String image) {
-                a.enqueue(videos, audio, height, bitrate, label);
-                if (selection) {
-                    s.selecting = false;
-                    s.chosen.clear();
-                }
-                remember();
-                redraw();
-            }
-        });
-    }
-
     // ------------------------------------------------------------------ kept between visits
 
     void save() {
         if (now == null) return;
-        if (scroll != null && scrollOf != null) scrollOf.pages[scrollTab].scroll = scroll.getScrollY();
+        notePlace();
         try {
             byte[] data = json(now).toString().getBytes("UTF-8");
             FileOutputStream out = new FileOutputStream(new File(a.getFilesDir(), FILE));
@@ -699,7 +745,7 @@ final class Finder {
                         .put("image", v.image).put("length", v.length).put("list", v.playlist));
             }
             pages.put(new JSONObject().put("videos", videos).put("next", page.next).put("more", page.more)
-                    .put("limit", page.limit).put("scroll", page.scroll));
+                    .put("limit", page.limit).put("row", page.scroll).put("top", page.top));
         }
         JSONObject o = new JSONObject().put("query", s.query).put("title", s.title).put("tab", s.tab)
                 .put("pages", pages);
@@ -731,7 +777,8 @@ final class Finder {
             page.next = from.has("next") ? from.getString("next") : null;
             page.more = from.optBoolean("more");
             page.limit = from.optInt("limit", PAGE);
-            page.scroll = from.optInt("scroll");
+            page.scroll = from.optInt("row");
+            page.top = from.optInt("top");
         }
         if (o.has("parent")) s.parent = session(o.getJSONObject("parent"));
         return s;

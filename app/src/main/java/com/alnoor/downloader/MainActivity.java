@@ -18,12 +18,14 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -60,7 +62,8 @@ public class MainActivity extends Activity {
     private String typed = "";      // what is in the Home box, kept across rebuilds
     private Browser browser;
     private FrameLayout content;
-    private LinearLayout nav, downloadList;
+    private LinearLayout nav, downloadNotes;
+    private Ui.Rows<Object> downloadRows;       // tasks, and the title over the finished ones
     private TextView downloadCount;
     private FrameLayout toggleSlot;
     private EditText input;
@@ -283,7 +286,7 @@ public class MainActivity extends Activity {
         keepTyped();
         finder.remember();
         content.removeAllViews();
-        downloadList = null;
+        downloadRows = null;
         input = null;
         if (browser != null && screen != BROWSER) browser.hide();
         drawNav();
@@ -329,7 +332,7 @@ public class MainActivity extends Activity {
         return n;
     }
 
-    private void drawNav() {
+    void drawNav() {
         nav.removeAllViews();
         nav.setPadding(dp(8), dp(6), dp(8), dp(8));
         nav.setGravity(Gravity.CENTER_VERTICAL);
@@ -590,11 +593,26 @@ public class MainActivity extends Activity {
         toggleSlot = new FrameLayout(this);
         batch.addView(toggleSlot, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(batch);
-        ScrollView scroll = new ScrollView(this);
-        downloadList = Ui.column(this);
-        downloadList.setPadding(dp(16), dp(4), dp(16), dp(16));
-        scroll.addView(downloadList);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        ListView list = Ui.list(this);
+        list.setPadding(dp(16), dp(4), dp(16), dp(16));
+        downloadNotes = Ui.column(this);        // "no connection", "no downloads yet"
+        list.addHeaderView(downloadNotes, null, false);
+        downloadRows = new Ui.Rows<Object>() {
+            @Override
+            public View getView(int i, View old, ViewGroup parent) {
+                FrameLayout space = new FrameLayout(MainActivity.this);
+                Object item = items.get(i);
+                if (item instanceof Task) {
+                    space.setPadding(0, dp(8), 0, 0);
+                    space.addView(taskCard((Task) item));
+                } else {
+                    space.addView(completedTitle());
+                }
+                return space;
+            }
+        };
+        list.setAdapter(downloadRows);
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         fillDownloads(true);
         return page;
     }
@@ -713,14 +731,14 @@ public class MainActivity extends Activity {
     }
 
     private void fillDownloads(boolean force) {
-        if (downloadList == null) return;
+        if (downloadRows == null) return;
         List<Task> all = Task.snapshot(this);
         String now = taskState() + Ui.online(this) + showCompleted;
         if (!force && now.equals(signature)) return;     // nothing changed
         signature = now;
         toggleSlot.removeAllViews();
         toggleSlot.addView(marking ? markBar() : pauseButton(), new FrameLayout.LayoutParams(-1, -2));
-        downloadList.removeAllViews();
+        downloadNotes.removeAllViews();
         List<Task> open = new ArrayList<Task>(), done = new ArrayList<Task>();
         for (Task t : all) (t.state == Task.DONE ? done : open).add(t);
         downloadCount.setText("Downloading (" + open.size() + ") \u2022 Completed (" + done.size() + ")");
@@ -738,30 +756,34 @@ public class MainActivity extends Activity {
                     fillDownloads(true);
                 }
             });
-            downloadList.addView(banner, Ui.margin(this, 0, 8, 0, 0));
+            downloadNotes.addView(banner, Ui.margin(this, 0, 8, 0, 0));
         }
+        List<Object> rows = new ArrayList<Object>(open);
+        if (!done.isEmpty()) {
+            rows.add("completed");
+            if (showCompleted) rows.addAll(done);
+        }
+        downloadRows.show(rows);
         if (all.isEmpty()) {
-            empty(downloadList, R.drawable.i_download, "No downloads yet", "Search Videos", new Runnable() {
+            empty(downloadNotes, R.drawable.i_download, "No downloads yet", "Search Videos", new Runnable() {
                 public void run() {
                     goHome();
                 }
             });
-            return;
         }
-        for (Task t : open) downloadList.addView(taskCard(t), Ui.margin(this, 0, 8, 0, 0));
-        if (!done.isEmpty()) {
-            TextView title = Ui.label(this, "Downloaded (Completed)  " + (showCompleted ? "\u25BE" : "\u25B8"),
-                    14, Ui.TEXT, true);
-            title.setPadding(0, dp(14), 0, dp(4));
-            Ui.click(title, new Runnable() {
-                public void run() {
-                    showCompleted = !showCompleted;
-                    fillDownloads(true);
-                }
-            });
-            downloadList.addView(title);
-            if (showCompleted) for (Task t : done) downloadList.addView(taskCard(t), Ui.margin(this, 0, 6, 0, 0));
-        }
+    }
+
+    private View completedTitle() {
+        TextView title = Ui.label(this, "Downloaded (Completed)  " + (showCompleted ? "\u25BE" : "\u25B8"),
+                14, Ui.TEXT, true);
+        title.setPadding(0, dp(14), 0, dp(4));
+        Ui.click(title, new Runnable() {
+            public void run() {
+                showCompleted = !showCompleted;
+                fillDownloads(true);
+            }
+        });
+        return title;
     }
 
     View taskCard(Task t) {
@@ -931,9 +953,9 @@ public class MainActivity extends Activity {
                 }.start();
             }
         });
-        setting(list, "About Alnoor Downloader", "Version 7.0", new Runnable() {
+        setting(list, "About Alnoor Downloader", "Version 7.1", new Runnable() {
             public void run() {
-                message("Alnoor Downloader 7.0", "Uses yt-dlp through youtubedl-android. Free software under "
+                message("Alnoor Downloader 7.1", "Uses yt-dlp through youtubedl-android. Free software under "
                         + "GPL-3.0, with no warranty.\n\nDRM-protected content is not supported. Download only "
                         + "content you have the right to save.");
             }

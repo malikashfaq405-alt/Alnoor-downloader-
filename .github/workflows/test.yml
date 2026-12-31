@@ -1,7 +1,7 @@
 name: Emulator tests
 on:
   push:
-    branches: [v7]
+    branches: [v71]
   workflow_dispatch:
 jobs:
   test:
