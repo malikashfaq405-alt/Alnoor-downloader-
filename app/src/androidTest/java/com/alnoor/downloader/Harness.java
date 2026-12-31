@@ -34,6 +34,10 @@ public class Harness extends Instrumentation {
     public void onStart() {
         int code = -1;
         try {
+            // Each case starts on the start page, not on the results an earlier one left.
+            if (!"keeps".equals(args.getString("case"))) {
+                new java.io.File(getTargetContext().getFilesDir(), "search.json").delete();
+            }
             activity = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             SystemClock.sleep(1500);

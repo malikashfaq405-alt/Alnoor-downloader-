@@ -363,7 +363,7 @@ final class Browser {
     private void pressed() {
         String url = web.getUrl();
         if (searchWords(url) != null) {
-            a.searchWords(searchWords(url));
+            a.submit(searchWords(url));
         } else if (isVideoPage(url)) {
             Page p = page(url);
             a.download(url, clean(web.getTitle()), "", p);

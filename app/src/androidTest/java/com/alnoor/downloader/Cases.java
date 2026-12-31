@@ -17,6 +17,8 @@ final class Cases {
         String run = args.getString("run", "a");
         if (name.startsWith("theme")) {
             UiCases.theme(h, name, run);
+        } else if (name.equals("keeps")) {
+            UiCases.keeps(h, run);
         } else if (name.equals("ui")) {
             UiCases.run(h);
         } else if (name.equals("warm")) {

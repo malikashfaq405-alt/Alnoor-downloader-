@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">@font/mulish</item>
         <item name="android:colorAccent">@color/light_accent</item>
         <item name="android:colorPrimary">@color/light_card</item>
         <item name="android:colorBackground">@color/light_surface</item>
@@ -12,6 +13,7 @@
         <item name="android:statusBarColor">@color/light_card</item>
     </style>
     <style name="Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">@font/mulish</item>
         <item name="android:colorAccent">@color/dark_accent</item>
         <item name="android:colorPrimary">@color/dark_card</item>
         <item name="android:colorBackground">@color/dark_surface</item>
@@ -24,6 +26,7 @@
     </style>
     <!-- Shown while the app opens: follows the phone. -->
     <style name="Start" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">@font/mulish</item>
         <item name="android:colorAccent">@color/light_accent</item>
         <item name="android:colorPrimary">@color/light_card</item>
         <item name="android:colorBackground">@color/light_surface</item>
