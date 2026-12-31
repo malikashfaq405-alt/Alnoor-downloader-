@@ -1,5 +1,5 @@
 """New version only. usage: robust.py <media> cases|monkey|screen-<name>"""
-import re, sys, time
+import os, re, sys, time
 from lib import *
 
 media, part = sys.argv[1], sys.argv[2]
@@ -10,7 +10,7 @@ if case('warm', 'r')['result'] != 'PASS':
     failed.append('warm')
 
 if part == 'cases':
-    for name in ('multi', 'samename', 'retry', 'files', 'large'):
+    for name in ('speed',) if os.environ.get('ONLY_SPEED') else ('speed', 'multi', 'samename', 'retry', 'files', 'large'):
         if case(name, 'r', 1200)['result'] != 'PASS':
             failed.append(name)
 elif part == 'monkey':

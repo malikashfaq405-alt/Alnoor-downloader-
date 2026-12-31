@@ -19,6 +19,8 @@ final class Cases {
             UiCases.theme(h, name, run);
         } else if (name.equals("keeps")) {
             UiCases.keeps(h, run);
+        } else if (name.equals("speed")) {
+            Speed.run(h);
         } else if (name.equals("ui")) {
             UiCases.run(h);
         } else if (name.equals("warm")) {
