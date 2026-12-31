@@ -29,8 +29,6 @@ final class Home {
         LinearLayout page = Ui.column(a);
         page.setBackgroundColor(Ui.CARD);
         page.addView(a.header("Save videos and music"));
-        page.addView(shortcuts());
-
         LinearLayout field = Ui.row(a);
         field.setBackground(Ui.shape(a, Ui.FIELD, 28, Ui.LINE));
         field.setPadding(dp(18), 0, dp(4), 0);
@@ -56,12 +54,17 @@ final class Home {
                 input.setText("");
             }
         }));
-        page.addView(field, Ui.margin(a, 16, 6, 16, 0));
-
         ScrollView scroll = new ScrollView(a);
         LinearLayout body = Ui.column(a);
-        body.setPadding(dp(16), dp(10), dp(16), dp(16));
+        body.setPadding(0, 0, 0, dp(16));
         scroll.addView(body);
+        // Everything under the header scrolls, so a short screen (landscape) can reach it all.
+        body.addView(shortcuts());
+        body.addView(field, Ui.margin(a, 16, 6, 16, 0));
+        if (!a.offline) body.addView(Suggest.attach(a, input, false), Ui.margin(a, 0, 4, 0, 0));
+        LinearLayout rest = Ui.column(a);
+        rest.setPadding(dp(16), dp(10), dp(16), 0);
+        body.addView(rest);
 
         LinearLayout go = Ui.row(a);
         go.setGravity(Gravity.CENTER);
@@ -77,30 +80,27 @@ final class Home {
                 a.submit(input.getText().toString());
             }
         });
-        body.addView(go, new LinearLayout.LayoutParams(-1, dp(58)));
+        rest.addView(go, new LinearLayout.LayoutParams(-1, dp(58)));
 
-        if (a.offline) a.offlineCard(body);
-        recent(body);
+        if (a.offline) a.offlineCard(rest);
+        recent(rest);
 
         if (!a.offline) {
             ImageView art = new ImageView(a);
             art.setImageResource(R.drawable.art_search);
             art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            body.addView(art, Ui.margin(a, 0, 14, 0, 0));
+            rest.addView(art, Ui.margin(a, 0, 14, 0, 0));
             art.getLayoutParams().height = dp(132);
             TextView title = Ui.label(a, "Search for your favorite videos", 17, Ui.TEXT, true);
             title.setGravity(Gravity.CENTER);
-            body.addView(title, Ui.margin(a, 0, 10, 0, 4));
+            rest.addView(title, Ui.margin(a, 0, 10, 0, 4));
             TextView more = Ui.label(a, "Find and download videos and playlists\nfrom multiple platforms", 14,
                     Ui.GREY, true);
             more.setGravity(Gravity.CENTER);
-            body.addView(more);
+            rest.addView(more);
         }
 
-        FrameLayout area = new FrameLayout(a);
-        area.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        if (!a.offline) area.addView(Suggest.attach(a, input, false), new FrameLayout.LayoutParams(-1, -2));
-        page.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         return page;
     }
 

@@ -1033,7 +1033,7 @@ final class UiCases {
                 need("Folder name", 10);
                 click("CANCEL");
                 click("About Alnoor");
-                need("Alnoor Downloader 6.0", 10);
+                need("Alnoor Downloader 7.0", 10);
                 click("=OK");
                 click("Clear Browser Data");
                 need("YES", 10);

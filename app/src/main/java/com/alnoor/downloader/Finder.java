@@ -89,6 +89,7 @@ final class Finder {
         s.query = words;
         s.title = words;
         if (s.playlist()) s.title = "Playlist";
+        Suggest.remember(a, words);
         start(s);
     }
 
