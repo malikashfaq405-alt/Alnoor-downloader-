@@ -747,7 +747,7 @@ final class UiCases {
                 click("1 Selected");
                 fill("2");
                 click("=OK");
-                click("=Download");
+                click("=Download selected");
                 need("Download Now", 20);
                 need("videos", 5);
                 shot("many_sheet");

@@ -577,12 +577,14 @@ final class Finder {
         }), new LinearLayout.LayoutParams(0, dp(52), 1.1f));
         bar.addView(divider());
         ImageView down = Ui.icon(a, R.drawable.n_download, Ui.TEXT);
-        bar.addView(part(down, "Download", new Runnable() {
+        View take = part(down, "Download", new Runnable() {
             public void run() {
                 if (s.chosen.isEmpty()) a.toast("Tick what you want first");
                 else takeAll(new ArrayList<YouTube.Video>(s.chosen.values()), true);
             }
-        }), new LinearLayout.LayoutParams(0, dp(52), 1.1f));
+        });
+        take.setContentDescription("Download selected");   // the rows have "Download" too
+        bar.addView(take, new LinearLayout.LayoutParams(0, dp(52), 1.1f));
         bar.addView(divider());
         bar.addView(part(Ui.icon(a, R.drawable.i_trash, Ui.TEXT), "Clear", new Runnable() {
             public void run() {
