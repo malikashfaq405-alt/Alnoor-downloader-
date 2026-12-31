@@ -749,7 +749,7 @@ final class UiCases {
                 click("=OK");
                 click("=Download selected");
                 need("Download Now", 20);
-                need("videos", 5);
+                need("Download Options - 2 ", 5);
                 shot("many_sheet");
                 back();
                 click("=Clear");
@@ -767,6 +767,32 @@ final class UiCases {
                 click("=Home tab");
                 need("Playlists results, selected", 10);
                 need("More for " + first[0], 10);
+            }
+        });
+        step("playlist_menu_at_once_then_downloads", new Step() {
+            public void run() throws Exception {
+                final int before = Task.snapshot(h.activity).size();
+                click("=Download");                                 // the first playlist's own button
+                need("Download Options - Playlist", 3);             // at once: nothing is read yet
+                click("Download Now");
+                long end = SystemClock.uptimeMillis() + 120000;
+                while (Task.snapshot(h.activity).size() == before) {
+                    h.check(SystemClock.uptimeMillis() < end, "the playlist's videos were not added");
+                    SystemClock.sleep(500);
+                }
+                SystemClock.sleep(1500);
+                h.main(new Runnable() {
+                    public void run() {
+                        for (Task t : Task.snapshot(h.activity)) {
+                            if (!t.url.contains("youtube.com")) continue;
+                            t.cancelled = true;
+                            if (t.control != null) t.control.stop = true;
+                            Task.remove(h.activity, t);
+                        }
+                        Task.save(h.activity);
+                    }
+                });
+                SystemClock.sleep(1000);
             }
         });
         step("playlist_opens_and_back", new Step() {
