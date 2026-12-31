@@ -827,6 +827,35 @@ final class UiCases {
                 type("");
             }
         });
+        step("dark_home_and_results", new Step() {
+            public void run() throws Exception {
+                home();
+                click("=Settings");
+                click("Dark Theme");
+                SystemClock.sleep(1500);
+                shot("dark_settings");
+                home();
+                shot("dark_home");
+                type("naat sharif");
+                click("=Search button");
+                need("More for ", 60);
+                SystemClock.sleep(4000);
+                shot("dark_results");
+                longPressResult();
+                need("1 Selected", 10);
+                shot("dark_selecting");
+                click("=Download selected");
+                need("Download Now", 20);
+                shot("dark_sheet");
+                back();
+                click("=Clear");
+                click("=Back");
+                click("=Settings");
+                click("System Default");
+                SystemClock.sleep(1500);
+                home();
+            }
+        });
     }
 
     private static boolean anyChecked(AccessibilityNodeInfo n) {
