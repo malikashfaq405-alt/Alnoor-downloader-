@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picture on an empty Home screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="200dp" android:height="126dp" android:viewportWidth="200" android:viewportHeight="126">
+  <path android:fillColor="#306E8CF0" android:pathData="M30,100C-2,94 4,52 36,46C36,14 74,0 98,18C128,4 160,26 156,50C196,52 202,98 164,102C130,114 66,112 30,100Z"/>
+  <path android:fillColor="#506E8CF0" android:pathData="M24,58H42V80H24ZM52,86H104V91H52ZM52,97H90V102H52Z"/>
+  <path android:fillColor="#FFDCE8FF" android:pathData="M94,18A32,32 0,1 1,93.9,18Z"/>
+  <path android:fillColor="#00000000" android:strokeColor="#1556F0" android:strokeWidth="9" android:pathData="M94,18A32,32 0,1 1,93.9,18Z"/>
+  <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M76,44Q78,32 90,29"/>
+  <path android:fillColor="#00000000" android:strokeColor="#0B1452" android:strokeWidth="13" android:strokeLineCap="round" android:pathData="M119,75L140,98"/>
+  <path android:fillColor="#00000000" android:strokeColor="#12A150" android:strokeWidth="6" android:strokeLineCap="round" android:pathData="M148,27L156,13M157,37L173,27"/>
+</vector>

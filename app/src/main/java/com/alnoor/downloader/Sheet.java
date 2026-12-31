@@ -75,6 +75,12 @@ final class Sheet {
             public void run() {
                 if (selected == null) return;
                 dialog.dismiss();
+                // Remembered, so that next time the same is already ticked.
+                android.content.SharedPreferences.Editor keep = Task.prefs(a).edit()
+                        .putBoolean("lastAudio", selected.audio);
+                if (selected.audio) keep.putInt("lastBitrate", selected.bitrate);
+                else if (selected.height > 0) keep.putInt("lastHeight", selected.height);
+                keep.apply();
                 choice.on(selected.audio, selected.height, selected.bitrate, selected.label, title, image);
             }
         });
@@ -94,7 +100,7 @@ final class Sheet {
 
     /** For one video: usable at once, then updated with the qualities and sizes that really exist. */
     static void forVideo(final Activity a, final String url, String name, final String picture,
-                         final Browser.Page from, final String only, Choice then) {
+                         final Browser.Page from, Choice then) {
         final Sheet s = new Sheet(a, name, picture, then);
         // Closed without pressing Download: the look-up is no longer needed.
         s.dialog.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
@@ -103,7 +109,7 @@ final class Sheet {
             }
         });
         s.keepName = from != null && from.name != null;
-        s.options(s.generic(only));
+        s.options(s.generic());
         s.note("Checking exact sizes... you can download right away.", Ui.GREY);
         final Handler handler = new Handler();
         new Thread() {
@@ -122,20 +128,18 @@ final class Sheet {
                     public void run() {
                         if (!s.dialog.isShowing() || a.isFinishing()) return;
                         if (info == null) s.fail(problem);
-                        else s.show(info, only);
+                        else s.show(info);
                     }
                 });
             }
         }.start();
     }
 
-    private List<Option> generic(String only) {
+    private List<Option> generic() {
         List<Option> list = new ArrayList<Option>();
-        if (!"video".equals(only)) {
-            list.add(audio(320, 0));
-            list.add(audio(192, 0));
-        }
-        if (!"audio".equals(only)) for (int h : HEIGHTS) list.add(video(h, 0));
+        list.add(audio(320, 0));
+        list.add(audio(192, 0));
+        for (int h : HEIGHTS) list.add(video(h, 0));
         return list;
     }
 
@@ -145,9 +149,9 @@ final class Sheet {
     }
 
     /** For several videos at once: one quality for all, sizes are not looked up. */
-    static void forMany(Activity a, int count, String only, Choice then) {
-        Sheet s = new Sheet(a, count + " videos", "", then);
-        s.options(s.generic(only));
+    static void forMany(Activity a, int count, Choice then) {
+        Sheet s = new Sheet(a, count == 1 ? "1 video" : count + " videos", "", then);
+        s.options(s.generic());
     }
 
     private void fail(String problem) {
@@ -189,7 +193,7 @@ final class Sheet {
         return n > 0 ? (long) n : 0;
     }
 
-    private void show(JSONObject info, String only) {
+    private void show(JSONObject info) {
         if (!keepName) title = info.optString("title", title);
         heading.setText("Download Options - " + title);
         if (image.length() == 0 && !info.isNull("thumbnail")) image = info.optString("thumbnail");
@@ -203,15 +207,13 @@ final class Sheet {
             }
         }
         List<Option> list = new ArrayList<Option>();
-        if (!"video".equals(only)) {
-            list.add(audio(320, duration));
-            list.add(audio(192, duration));
-        }
+        list.add(audio(320, duration));
+        list.add(audio(192, duration));
         boolean picture = formats == null;
         if (formats != null) for (int i = 0; i < formats.length(); i++) {
             picture |= !"none".equals(formats.optJSONObject(i).optString("vcodec"));
         }
-        if (!"audio".equals(only) && picture) {
+        if (picture) {
             int before = list.size();
             // Each button shows a height that the source really has.
             for (int h : HEIGHTS) {
@@ -230,10 +232,6 @@ final class Sheet {
             }
             if (list.size() == before) list.add(video(0, bytes(info, duration)));
         }
-        if (list.isEmpty()) {
-            list.add(audio(320, duration));
-            list.add(audio(192, duration));
-        }
         options(list);
     }
 
@@ -242,14 +240,12 @@ final class Sheet {
         radios.clear();
         start.setAlpha(1f);
         String section = "";
-        Option before = selected, same = null, sameKind = null;
+        // What was picked in this sheet, or else the last time something was downloaded.
+        boolean sound = selected != null ? selected.audio : Task.prefs(a).getBoolean("lastAudio", true);
+        int height = selected != null ? selected.height : Task.prefs(a).getInt("lastHeight", 720);
+        int bitrate = selected != null ? selected.bitrate : Task.prefs(a).getInt("lastBitrate", 320);
         selected = null;
-        if (before != null) for (Option o : list) {
-            if (o.audio != before.audio) continue;
-            if (sameKind == null) sameKind = o;
-            if (o.height == before.height && o.bitrate == before.bitrate) same = o;
-        }
-        Option wanted = same != null ? same : sameKind != null ? sameKind : list.get(0);
+        Option wanted = closest(list, sound, sound ? bitrate : height);
         for (final Option o : list) {
             String name = o.audio ? "Audio (MP3)" : "Video (MP4)";
             if (!name.equals(section)) {
@@ -276,6 +272,22 @@ final class Sheet {
             body.addView(row);
             if (o == wanted) select(o, radio);
         }
+    }
+
+    /** The same choice if it is offered, else the nearest below it, else the nearest of that kind. */
+    private static Option closest(List<Option> list, boolean audio, int value) {
+        Option best = null;
+        int score = Integer.MAX_VALUE;
+        for (Option o : list) {
+            if (o.audio != audio) continue;
+            int v = audio ? o.bitrate : o.height;
+            int far = v <= value ? value - v : 10000 + v - value;
+            if (far < score) {
+                best = o;
+                score = far;
+            }
+        }
+        return best != null ? best : list.get(0);
     }
 
     private void select(Option o, RadioButton radio) {

@@ -367,7 +367,7 @@ final class UiCases {
         });
         step("update_engine", new Step() {
             public void run() throws Exception {
-                click("=Settings tab");
+                click("=Settings");
                 click("Update YouTube engine");
                 SystemClock.sleep(30000);
                 h.check(!h.activity.isDestroyed(), "the app closed");
@@ -401,7 +401,7 @@ final class UiCases {
     private Step looks(final boolean dark, final String picture) {
         return new Step() {
             public void run() throws Exception {
-                need("=Smart Paste", 10);
+                need("=Search button", 10);
                 shot(picture);
                 brightness(picture, dark);
             }
@@ -428,7 +428,7 @@ final class UiCases {
     }
 
     private void choose(String theme, boolean dark) throws Exception {
-        click("=Settings tab");
+        click("=Settings");
         need("Appearance", 10);
         final MainActivity before = h.activity;
         click(theme);
@@ -504,10 +504,10 @@ final class UiCases {
         step(mode + "_home", new Step() {
             public void run() throws Exception {
                 click("=Home tab");
-                need("=Smart Paste", 10);
+                need("=Search button", 10);
                 SystemClock.sleep(1500);
                 seen(mode, dark, "home");
-                need("=Recent searches", 10);
+                need("=Recent Searches", 10);
                 seen(mode, dark, "home_lower");
             }
         });
@@ -523,8 +523,8 @@ final class UiCases {
         step(mode + "_sheet", new Step() {
             public void run() throws Exception {
                 home();
-                clipboard(s + "/file/big.mp4?c=themesheet" + mode);
-                click("=Smart Paste");
+                type(s + "/file/big.mp4?c=themesheet" + mode);
+                click("=Search button");
                 need("Download Now", 20);
                 SystemClock.sleep(2500);
                 seen(mode, dark, "sheet");
@@ -572,7 +572,7 @@ final class UiCases {
         });
         step(mode + "_dialogs", new Step() {
             public void run() throws Exception {
-                click("=Settings tab");
+                click("=Settings");
                 click("Max Simultaneous");
                 need("=5", 5);
                 seen(mode, dark, "choice_dialog");
@@ -601,14 +601,14 @@ final class UiCases {
             public void run() throws Exception {
                 home();
                 type("nature documentary");
-                click("=Search");
-                need("Select multiple", 60);
+                click("=Search button");
+                need("More for ", 60);
                 SystemClock.sleep(2500);
                 seen(mode, dark, "results");
-                click("Select multiple");
-                need("0 selected", 10);
+                longPressResult();
+                need("1 Selected", 10);
                 seen(mode, dark, "results_selecting");
-                click("=Cancel");
+                click("=Clear");
                 click("=Back");
             }
         });
@@ -620,7 +620,7 @@ final class UiCases {
             public void run() throws Exception {
                 shell("cmd uimode night no");
                 SystemClock.sleep(2000);
-                click("=Settings tab");
+                click("=Settings");
                 click("System Default");
                 h.check("system".equals(Task.prefs(h.getTargetContext()).getString("theme", "")), "not saved");
                 brightness("system_phone_light", false);
@@ -654,6 +654,215 @@ final class UiCases {
         });
     }
 
+    /** Long-presses the first result that is a video or a playlist. */
+    private void longPressResult() {
+        act("More for ", AccessibilityNodeInfo.ACTION_LONG_CLICK);
+    }
+
+    private int count(AccessibilityNodeInfo n, String start) {
+        if (n == null) return 0;
+        int found = n.isVisibleToUser() && String.valueOf(n.getContentDescription()).startsWith(start) ? 1 : 0;
+        for (int i = 0; i < n.getChildCount(); i++) found += count(n.getChild(i), start);
+        return found;
+    }
+
+    private String firstResult() {
+        return String.valueOf(need("More for ", 40).getContentDescription()).substring("More for ".length());
+    }
+
+    /** The new search screen: one list, two tabs, long press, the menu, and results that stay. */
+    private void search() {
+        final String[] first = {""};
+        step("search_all", new Step() {
+            public void run() throws Exception {
+                home();
+                type("naat sharif");
+                click("=Search button");
+                need("All results, selected", 40);
+                first[0] = firstResult();
+                SystemClock.sleep(3000);
+                shot("results");
+                need("Playlist \u2022", 30);          // playlists are among the videos
+                shot("results_playlist_in_all");
+            }
+        });
+        step("results_stay_between_tabs", new Step() {
+            public void run() throws Exception {
+                click("=Back");
+                need("=Recent Searches", 10);
+                shot("home_recent_searches");
+                click("naat sharif");
+                first[0] = firstResult();
+                click("=Downloads tab");
+                SystemClock.sleep(800);
+                click("=Home tab");
+                need("More for " + first[0], 10);
+                click("=Library tab");
+                SystemClock.sleep(800);
+                click("=Home tab");
+                need("More for " + first[0], 10);
+                back();
+                need("=Search button", 10);
+            }
+        });
+        step("row_menu", new Step() {
+            public void run() throws Exception {
+                click("naat sharif");
+                click("More for ");
+                need("=Open on YouTube", 10);
+                need("=Share", 5);
+                shot("row_menu");
+                click("=Copy link");
+                h.check(clipboard().contains("youtube.com/"), "link not copied: " + clipboard());
+            }
+        });
+        step("long_press_select_number_clear", new Step() {
+            public void run() throws Exception {
+                h.check(see("Selected") == null, "selection bar before a long press");
+                longPressResult();
+                need("1 Selected", 10);
+                need("=Clear", 5);
+                shot("results_selecting");
+                click("1 Selected");
+                fill("3");
+                click("=OK");
+                need("3 Selected", 10);
+                click("3 Selected");
+                fill("2");
+                click("=OK");
+                need("2 Selected", 10);
+                click("=Downloads tab");
+                SystemClock.sleep(800);
+                click("=Home tab");
+                need("2 Selected", 10);                 // the ticks stay too
+                click("=Clear");
+                SystemClock.sleep(600);
+                h.check(see("Selected") == null, "still selecting");
+                need("More for ", 5);
+            }
+        });
+        step("selection_download_asks_quality", new Step() {
+            public void run() throws Exception {
+                longPressResult();
+                click("1 Selected");
+                fill("2");
+                click("=OK");
+                click("=Download");
+                need("Download Now", 20);
+                need("videos", 5);
+                shot("many_sheet");
+                back();
+                click("=Clear");
+            }
+        });
+        step("playlists_tab", new Step() {
+            public void run() throws Exception {
+                click("Playlists results");
+                need("Playlists results, selected", 10);
+                need("Playlist \u2022", 40);
+                SystemClock.sleep(2500);
+                shot("playlist_results");
+                first[0] = firstResult();
+                click("=Downloads tab");
+                click("=Home tab");
+                need("Playlists results, selected", 10);
+                need("More for " + first[0], 10);
+            }
+        });
+        step("playlist_opens_and_back", new Step() {
+            public void run() throws Exception {
+                click("Playlist \u2022");
+                SystemClock.sleep(1000);
+                long end = SystemClock.uptimeMillis() + 120000;
+                while (see("Searching...") != null) {
+                    h.check(SystemClock.uptimeMillis() < end, "playlist did not load");
+                    SystemClock.sleep(500);
+                }
+                shot("playlist_videos");
+                back();
+                need("Playlists results, selected", 10);
+                need("More for " + first[0], 10);
+                click("=Back");
+                need("=Search button", 10);
+            }
+        });
+        step("recent_remove_and_clear", new Step() {
+            public void run() throws Exception {
+                need("=Remove naat sharif", 10);
+                click("=Remove naat sharif");
+                h.check(see("=Remove naat sharif") == null, "still remembered");
+                h.main(new Runnable() {
+                    public void run() {
+                        Task.prefs(h.activity).edit().putString("recent", "Naat\nAudio Naat").apply();
+                        h.activity.redraw();
+                    }
+                });
+                SystemClock.sleep(800);
+                shot("home_chips");
+                click("Clear All");
+                h.check(see("=Recent Searches") == null, "recent searches still shown");
+            }
+        });
+        step("quality_is_remembered", new Step() {
+            public void run() throws Exception {
+                String link = Harness.SERVER + "/file/big.mp4?c=remember";
+                type(link);
+                click("=Search button");
+                need("Download Now", 20);
+                SystemClock.sleep(3000);
+                click("MP3 Audio (192kbps)");
+                click("Download Now");
+                state(link, Task.DONE, 90);
+                h.check(h.task(link).audioOnly && h.task(link).bitrate == 192, "not the chosen quality");
+                home();
+                type(Harness.SERVER + "/file/big.mp4?c=remember2");
+                click("=Search button");
+                need("Download Now", 20);
+                SystemClock.sleep(3000);
+                AccessibilityNodeInfo row = need("MP3 Audio (192kbps)", 10);
+                while (row != null && !row.isClickable()) row = row.getParent();
+                h.check(row != null && anyChecked(row), "192kbps is not ticked next time");
+                shot("sheet_remembered");
+                back();
+                type("");
+            }
+        });
+    }
+
+    private static boolean anyChecked(AccessibilityNodeInfo n) {
+        if (n == null) return false;
+        if (n.isChecked()) return true;
+        for (int i = 0; i < n.getChildCount(); i++) if (anyChecked(n.getChild(i))) return true;
+        return false;
+    }
+
+    /** A new process, as after the app was closed: the results must still be there. */
+    static void keeps(final Harness h, String run) throws Exception {
+        final UiCases u = new UiCases(h);
+        if (run.equals("first")) {
+            u.step("search_before_restart", new Step() {
+                public void run() throws Exception {
+                    u.home();
+                    u.type("naat sharif");
+                    u.click("=Search button");
+                    u.need("More for ", 60);
+                    SystemClock.sleep(3000);
+                }
+            });
+        } else {
+            u.step("results_after_restart", new Step() {
+                public void run() throws Exception {
+                    u.need("All results, selected", 20);
+                    u.need("More for ", 10);
+                    u.shot("after_restart");
+                    u.click("=Back");
+                    u.need("=Search button", 10);
+                }
+            });
+        }
+        h.check(u.failures.length() == 0, "failed steps:" + u.failures);
+    }
+
     private void all() {
         final String s = Harness.SERVER;
         final String slow = s + "/slow/big.mp4?c=ui";
@@ -668,29 +877,33 @@ final class UiCases {
         });
         step("home_empty", new Step() {
             public void run() throws Exception {
-                need("=Smart Paste", 10);
+                need("=Search button", 10);
                 need("=Home tab", 2);
                 need("=Downloads tab", 2);
                 need("=Browser tab", 2);
                 need("=Library tab", 2);
-                need("=Settings tab", 2);
+                need("=Settings", 2);
+                need("=More", 2);
+                need("Search for your favorite videos", 5);
+                for (String gone : new String[]{"Smart Paste", "Download options", "Search for", "Recent downloads",
+                        "All videos", "=Audio"}) {
+                    h.check(!gone.equals("Search for") ? see(gone) == null : see("=Search for") == null, gone + " is still shown");
+                }
                 shot("home_empty");
             }
         });
-        step("button_label", new Step() {
+        step("clear_box", new Step() {
             public void run() throws Exception {
                 type("funny cats");
-                need("=Search", 5);
-                type("https://example.com/a.mp4");
-                need("=Download", 5);
                 click("=Clear");
-                need("=Download", 5);
+                need("=Search here...", 5);
             }
         });
         step("smart_paste_and_download_card", new Step() {
             public void run() throws Exception {
                 clipboard(slow);
-                click("=Smart Paste");
+                click("=More");
+                click("=Paste link");
                 need("Download Now", 20);
                 shot("sheet");
                 click(see("720p HD") != null ? "720p HD" : "Original quality");
@@ -778,12 +991,11 @@ final class UiCases {
                 h.press(running, false, null, "720p");
                 state(running, Task.RUNNING, 30);
                 click("=Home tab");
-                need("Active downloads (1)", 10);
-                shot("home_active");
-                need("=Recent downloads", 10);
-                shot("home_recent");
-                click("=See all");
+                need("=Search button", 10);
+                h.check(see("Active downloads") == null && see("=Recent downloads") == null, "downloads on Home");
+                click("=Downloads tab");
                 need("Completed (1)", 10);
+                shot("downloads_mixed");
                 h.main(new Runnable() {
                     public void run() {
                         for (Task t : Task.snapshot(h.activity)) DownloadService.pause(t);
@@ -806,7 +1018,7 @@ final class UiCases {
         });
         step("settings", new Step() {
             public void run() throws Exception {
-                click("=Settings tab");
+                click("=Settings");
                 need("Max Simultaneous", 10);
                 shot("settings");
                 boolean before = Task.prefs(h.getTargetContext()).getBoolean("wifi", false);
@@ -849,76 +1061,31 @@ final class UiCases {
                 h.getUiAutomation().performGlobalAction(1);
                 SystemClock.sleep(600);
                 click("=Close browser");
-                need("=Smart Paste", 10);
+                need("=Search button", 10);
             }
         });
-        step("search_and_select", new Step() {
-            public void run() throws Exception {
-                type("nature documentary");
-                click("=Search");
-                need("Select multiple", 40);
-                SystemClock.sleep(2500);
-                shot("results");
-                click("Select multiple");
-                need("0 selected", 10);
-                click("=Cancel");
-                click("=Back");
-                need("=Recent searches", 10);
-                shot("home_recent_searches");
-            }
-        });
-        step("playlist_search", new Step() {
-            public void run() throws Exception {
-                h.main(new Runnable() {
-                    public void run() {
-                        h.activity.goHome();
-                    }
-                });
-                type("");
-                click("=Playlists");
-                type("quran recitation");
-                click("=Search");
-                need("Playlist \u2022", 40);
-                SystemClock.sleep(2500);
-                shot("playlist_results");
-                click("Playlist \u2022");
-                need("Select multiple", 120);
-                SystemClock.sleep(2500);
-                shot("playlist_videos");
-            }
-        });
-        step("all_videos_again", new Step() {
-            public void run() throws Exception {
-                h.main(new Runnable() {
-                    public void run() {
-                        h.activity.goHome();
-                    }
-                });
-                type("");
-                click("=All videos");
-            }
-        });
+        search();
         step("offline", new Step() {
             public void run() throws Exception {
                 shell("svc wifi disable");
                 shell("svc data disable");
                 SystemClock.sleep(3000);
                 type(s + "/file/big.mp4?c=uioffline");
-                click("=Download");
+                click("=Search button");
                 need("No Internet Connection", 10);
                 shot("offline");
                 shell("svc wifi enable");
                 shell("svc data enable");
                 SystemClock.sleep(8000);
                 click("=Retry");
-                need("=Shortcuts", 10);
+                need("Search for your favorite videos", 10);
             }
         });
         step("landscape", new Step() {
             public void run() throws Exception {
                 h.getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_90);
                 SystemClock.sleep(2000);
-                need("=Smart Paste", 10);
+                need("=Search button", 10);
                 shot("landscape");
                 h.getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
                 SystemClock.sleep(1500);

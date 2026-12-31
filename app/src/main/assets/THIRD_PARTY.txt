@@ -24,3 +24,7 @@ https://bellard.org/quickjs/
 
 The FFmpeg package also carries codec and support libraries (for example x264, LAME,
 libvpx, libwebp), each under its own licence.
+
+Mulish font (SIL Open Font License 1.1)
+  Copyright 2011 The Mulish Project Authors
+  https://github.com/googlefonts/mulish  -  https://openfontlicense.org
