@@ -316,7 +316,7 @@ final class Finder {
             }
         });
         field.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
-        field.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Clear", new Runnable() {
+        field.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Clear text", new Runnable() {
             public void run() {
                 input.setText("");
                 input.requestFocus();
@@ -465,12 +465,14 @@ final class Finder {
         texts.setPadding(dp(10), 0, dp(4), 0);
         TextView title = Ui.label(a, v.title, 13, Ui.TEXT, true);
         title.setMaxLines(2);
+        if (width < 112) Ui.cap(title, 13);
         title.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(title);
         String about = !v.playlist ? v.info : "Playlist" + (mix ? " \u2022 Mix"
                 : v.info.length() > 0 && !v.info.equals("Playlist") ? " \u2022 " + v.info : "");
         TextView info = Ui.label(a, about, 11, Ui.GREY, false);
         info.setSingleLine(true);
+        if (width < 112) Ui.cap(info, 11);
         info.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(info);
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));

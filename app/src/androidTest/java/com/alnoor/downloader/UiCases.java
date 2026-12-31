@@ -895,7 +895,7 @@ final class UiCases {
         step("clear_box", new Step() {
             public void run() throws Exception {
                 type("funny cats");
-                click("=Clear");
+                click("=Clear text");
                 need("=Search here...", 5);
             }
         });

@@ -6,6 +6,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -49,7 +50,7 @@ final class Home {
             }
         });
         field.addView(input, new LinearLayout.LayoutParams(0, dp(54), 1));
-        field.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Clear", new Runnable() {
+        field.addView(Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Clear text", new Runnable() {
             public void run() {
                 input.setText("");
             }
@@ -193,12 +194,12 @@ final class Home {
             }
         }));
         body.addView(title, Ui.margin(a, 0, 6, 0, 0));
-        LinearLayout row = null;
+        HorizontalScrollView scroller = new HorizontalScrollView(a);
+        scroller.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = Ui.row(a);
+        scroller.addView(row);
+        body.addView(scroller, Ui.margin(a, 0, 0, 0, 4));
         for (int i = 0; i < recent.size(); i++) {
-            if (i % 2 == 0) {
-                row = Ui.row(a);
-                body.addView(row, Ui.margin(a, 0, 0, 0, 8));
-            }
             final String search = recent.get(i);
             LinearLayout chip = Ui.row(a);
             chip.setBackground(Ui.shape(a, Ui.TINT, 22, 0));
@@ -208,7 +209,7 @@ final class Home {
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             t.setPadding(dp(8), 0, 0, 0);
-            t.setMaxWidth(dp(a.getResources().getConfiguration().screenWidthDp < 360 ? 68 : 96));
+            t.setMaxWidth(dp(150));
             chip.addView(t);
             ImageView remove = Ui.tap(a, R.drawable.i_close, Ui.TEXT, "Remove " + search, new Runnable() {
                 public void run() {
@@ -223,7 +224,7 @@ final class Home {
                     a.submit(search);
                 }
             });
-            row.addView(chip, Ui.wrap(a, i % 2 == 0 ? 0 : 10));
+            row.addView(chip, Ui.wrap(a, i == 0 ? 0 : 10));
         }
     }
 }
