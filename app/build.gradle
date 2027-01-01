@@ -7,8 +7,8 @@ android {
         applicationId 'com.alnoor.downloader'
         minSdk 29
         targetSdk 33
-        versionCode 18
-        versionName '7.2'
+        versionCode 19
+        versionName '7.3'
         testInstrumentationRunner 'com.alnoor.downloader.Harness'
     }
     // The release key is never in the repository: CI provides it (see .github/workflows/build.yml).

@@ -10,7 +10,7 @@ if case('warm', 'r')['result'] != 'PASS':
     failed.append('warm')
 
 if part == 'cases':
-    for name in ('bulk',) if os.environ.get('ONLY_BULK') else ('bulk', 'speed', 'multi', 'samename', 'retry', 'files', 'large'):
+    for name in ('bulk',) if os.environ.get('ONLY_BULK') else ('botstop', 'bulk', 'speed', 'multi', 'samename', 'retry', 'files', 'large'):
         if case(name, 'r', 1200)['result'] != 'PASS':
             failed.append(name)
 elif part == 'monkey':
