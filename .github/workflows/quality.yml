@@ -1,7 +1,7 @@
 name: Quality checks
 on:
   push:
-    branches: [v71]
+    branches: [v72]
   workflow_dispatch:
 jobs:
   quality:

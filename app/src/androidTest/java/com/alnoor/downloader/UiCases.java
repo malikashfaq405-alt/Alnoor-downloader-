@@ -755,6 +755,39 @@ final class UiCases {
                 click("=Clear");
             }
         });
+        step("video_and_playlist_video_listed_first", new Step() {
+            public void run() throws Exception {
+                final int before = Task.snapshot(h.activity).size();
+                longPressResult();                          // the first result, a video
+                need("1 Selected", 10);
+                click("Playlist \u2022");                   // and a playlist with it
+                need("2 Selected", 10);
+                click("=Download selected");
+                click("Download Now");
+                long start = SystemClock.uptimeMillis();
+                while (Task.snapshot(h.activity).size() == before) {
+                    h.check(SystemClock.uptimeMillis() - start < 4000, "the picked video was not listed at once");
+                    SystemClock.sleep(20);
+                }
+                long first = SystemClock.uptimeMillis() - start;
+                int atFirst = Task.snapshot(h.activity).size() - before;
+                while (Task.snapshot(h.activity).size() == before + atFirst) {
+                    h.check(SystemClock.uptimeMillis() - start < 120000, "the playlist's videos were not added");
+                    SystemClock.sleep(100);
+                }
+                android.util.Log.i("AlnoorTiming", "video listed in " + first + " ms (" + atFirst
+                        + "), playlist added after " + (SystemClock.uptimeMillis() - start) + " ms");
+                SystemClock.sleep(1000);
+                h.main(new Runnable() {
+                    public void run() {
+                        for (Task t : Task.snapshot(h.activity)) {
+                            if (t.url.contains("youtube.com")) DownloadService.cancel(h.activity, t);
+                        }
+                    }
+                });
+                SystemClock.sleep(1000);
+            }
+        });
         step("playlists_tab", new Step() {
             public void run() throws Exception {
                 click("Playlists results");
@@ -1088,7 +1121,7 @@ final class UiCases {
                 need("Folder name", 10);
                 click("CANCEL");
                 click("About Alnoor");
-                need("Alnoor Downloader 7.1", 10);
+                need("Alnoor Downloader 7.2", 10);
                 click("=OK");
                 click("Clear Browser Data");
                 need("YES", 10);

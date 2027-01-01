@@ -10,7 +10,7 @@ if case('warm', 'r')['result'] != 'PASS':
     failed.append('warm')
 
 if part == 'cases':
-    for name in ('speed',) if os.environ.get('ONLY_SPEED') else ('speed', 'multi', 'samename', 'retry', 'files', 'large'):
+    for name in ('bulk',) if os.environ.get('ONLY_BULK') else ('bulk', 'speed', 'multi', 'samename', 'retry', 'files', 'large'):
         if case(name, 'r', 1200)['result'] != 'PASS':
             failed.append(name)
 elif part == 'monkey':
@@ -38,6 +38,7 @@ else:
     run('adb', 'logcat', '-c')
     if case('ui', name)['result'] != 'PASS':
         failed.append('ui on ' + name)
+    print(run('adb', 'logcat', '-d', '-s', 'AlnoorTiming'))
     for line in run('adb', 'logcat', '-d', '-s', 'AlnoorShot').splitlines():
         if 'AlnoorShot: ' in line:
             print('AlnoorShot: %s_%s' % (name, line.split('AlnoorShot: ')[1]))

@@ -23,27 +23,41 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedList;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Foreground service that queues the downloads and saves them to the phone. GPL-3.0. */
+/**
+ * Foreground service that queues the downloads and saves them to the phone. A waiting download is
+ * only a line in a list: threads and notifications exist for the ones that are running. GPL-3.0.
+ */
 public class DownloadService extends Service {
     private static final String CHANNEL = "downloads";
-    private static final ArrayList<Task.Control> line = new ArrayList<Task.Control>();
-    private static int busy;
-    private int active;
+    private static final LinkedList<Task> queue = new LinkedList<Task>();       // waiting, oldest first
+    private static final ExecutorService NOTES = Executors.newSingleThreadExecutor();
+    private static DownloadService live;        // the service that is up; main thread only
+    private static boolean waking;              // asked Android to start it, not there yet
+    private static boolean pumping;             // a look at the queue is already on its way
+    private final ArrayList<Task> running = new ArrayList<Task>();              // main thread only
+    private Task looked;                        // next in line, its video link already asked for
     private PowerManager.WakeLock lock;
     private WifiManager.WifiLock wifiLock;
     private int ticks;
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    /** While anything runs: progress in the notifications, and the list saved now and then. */
+    /** While anything runs or waits: progress in the notifications, and the list saved now and then. */
     private final Runnable tick = new Runnable() {
         public void run() {
-            if (active <= 0) return;
-            for (Task t : Task.snapshot(DownloadService.this)) {
+            if (lock == null) return;
+            for (Task t : running) {
                 if (t.control != null && !t.control.stop) note(t);
             }
             if (++ticks % 5 == 0) Task.save(DownloadService.this);
+            pump();             // a setting or the connection may have changed
+            if (lock == null) return;
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(1, summary());
             main.postDelayed(this, 1000);
         }
     };
@@ -54,7 +68,14 @@ public class DownloadService extends Service {
 
     /** Takes a download's notification away, when it is cancelled or removed from the list. */
     static void forget(Context c, Task t) {
-        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(noteId(t));
+        final NotificationManager manager = (NotificationManager) c.getApplicationContext()
+                .getSystemService(Context.NOTIFICATION_SERVICE);
+        final int id = noteId(t);
+        NOTES.execute(new Runnable() {          // hundreds may go at once: not on the main thread
+            public void run() {
+                manager.cancel(id);
+            }
+        });
     }
 
     @Override
@@ -75,12 +96,32 @@ public class DownloadService extends Service {
         t.error = "";
         t.speed = "";
         t.cancelled = false;
-        synchronized (line) {
-            line.add(t.control);                // on the main thread, so the order is kept
-            line.notifyAll();
+        synchronized (queue) {
+            queue.add(t);
         }
-        Task.saveSoon(c);
-        c.startService(new Intent(c, DownloadService.class).putExtra("id", t.id));
+        Task.save(c);
+        if (live != null) {
+            live.pumpSoon();
+        } else if (!waking) {
+            try {
+                c.startService(new Intent(c, DownloadService.class));
+                waking = true;
+            } catch (IllegalStateException e) {         // the app is in the background
+                unqueue(t);
+                throw e;
+            }
+        }
+    }
+
+    /** Takes a waiting download out of the queue; false when it is not waiting. */
+    private static boolean unqueue(Task t) {
+        synchronized (queue) {
+            if (!queue.remove(t)) return false;
+        }
+        t.control = null;
+        t.state = Task.PAUSED;
+        t.speed = "";
+        return true;
     }
 
     static void pause(Task t) {
@@ -90,9 +131,21 @@ public class DownloadService extends Service {
         t.userPaused = true;
         if (t.live) control.finish = true;      // a live recording cannot resume, so keep it
         control.stop = true;
-        synchronized (line) {
-            line.notifyAll();
-        }
+        if (unqueue(t) && live != null) live.pumpSoon();
+    }
+
+    /** Stops a download for good and takes it off the list. */
+    static void cancel(Context c, Task t) {
+        t.cancelled = true;
+        t.again = false;
+        Task.Control control = t.control;
+        if (control != null) control.stop = true;
+        // A running one cleans up after itself; a waiting or idle one has nobody else to do it.
+        if (unqueue(t) || control == null) delete(work(c, t));
+        Task.remove(c, t);
+        Task.save(c);
+        forget(c, t);
+        if (live != null) live.pumpSoon();
     }
 
     static File work(Context c, Task t) {
@@ -105,28 +158,113 @@ public class DownloadService extends Service {
         f.delete();
     }
 
-    private boolean waitTurn(Task t, Task.Control control) throws InterruptedException {
-        boolean looked = false;
-        synchronized (line) {
-            while (true) {
-                boolean wifiHold = Task.prefs(this).getBoolean("wifi", false) && Ui.metered(this);
-                int limit = Task.prefs(this).getInt("max", 2);
-                if (control.stop || (!wifiHold && busy < limit && line.get(0) == control)) break;
-                t.speed = wifiHold ? "Waiting for Wi-Fi" : "";
-                if (!looked && !wifiHold && line.get(0) == control && !Direct.handles(t)) {
-                    looked = true;              // next in line: find its video link meanwhile
-                    YtDl.prefetch(getApplicationContext(), t);
-                }
-                line.wait(500);
-            }
-            line.remove(control);
-            line.notifyAll();
-            if (control.stop) return false;
-            busy++;
+    private final Runnable look = new Runnable() {
+        public void run() {
+            pumping = false;
+            if (live == DownloadService.this) pump();
         }
-        t.speed = "";
+    };
+
+    /** Looks at the queue shortly, once, however many changes ask for it. */
+    private void pumpSoon() {
+        if (pumping) return;
+        pumping = true;
+        main.post(look);
+    }
+
+    /** Starts as many waiting downloads as there is room for, and leaves when there is nothing left. */
+    private void pump() {
+        boolean wifiHold = Task.prefs(this).getBoolean("wifi", false) && Ui.metered(this);
+        int limit = Task.prefs(this).getInt("max", 2);
+        ArrayList<Task> start = new ArrayList<Task>();
+        Task next = null;
+        int waiting;
+        synchronized (queue) {
+            for (Iterator<Task> i = queue.iterator(); i.hasNext(); ) {
+                Task t = i.next();
+                Task.Control control = t.control;
+                if (control == null || control.stop || t.cancelled) {
+                    i.remove();                         // given up while it waited
+                    if (t.cancelled) delete(work(this, t));
+                    t.control = null;
+                    t.state = Task.PAUSED;
+                    t.speed = "";
+                } else {
+                    t.speed = wifiHold ? "Waiting for Wi-Fi" : "";
+                }
+            }
+            while (!wifiHold && running.size() + start.size() < limit && !queue.isEmpty()) {
+                start.add(queue.removeFirst());
+            }
+            if (!wifiHold) next = queue.peekFirst();
+            waiting = queue.size();
+        }
+        for (Task t : start) launch(t);
+        if (next != null && next != looked && !Direct.handles(next)) {
+            looked = next;                              // find its video link meanwhile
+            YtDl.prefetch(getApplicationContext(), next);
+        }
+        if (running.isEmpty() && waiting == 0) leave();
+        else stayAwake();
+    }
+
+    private void stayAwake() {
+        if (lock != null) return;
+        lock = ((PowerManager) getSystemService(POWER_SERVICE))
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alnoor:download");
+        lock.acquire(6 * 60 * 60 * 1000L);
+        // Keeps Wi-Fi from dozing off while the screen is dark.
+        wifiLock = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE))
+                .createWifiLock(3 /* full, high performance */, "alnoor:download");
+        wifiLock.acquire();
+        main.postDelayed(tick, 1000);
+    }
+
+    private void leave() {
+        main.removeCallbacks(tick);
+        release(lock, wifiLock);
+        lock = null;
+        wifiLock = null;
+        live = null;
+        Task.save(this);
+        stopForeground(true);
+        stopSelf();
+    }
+
+    private void launch(final Task t) {
+        final Task.Control control = t.control;
+        if (control == null) return;
+        running.add(t);
         t.state = Task.RUNNING;
-        return true;
+        t.speed = "";
+        note(t);
+        new Thread() {
+            @Override
+            public void run() {
+                Ui.stepBack();
+                String message = work(t, control);
+                if (t.cancelled) {
+                    Engine.killHelpers(DownloadService.work(DownloadService.this, t));
+                    delete(DownloadService.work(DownloadService.this, t));
+                    message = null;
+                } else if (message == AGAIN_LATER) {    // Wi-Fi went away: back to the front of the queue
+                    main.post(new Runnable() {
+                        public void run() {
+                            running.remove(t);
+                            synchronized (queue) {
+                                queue.addFirst(t);
+                            }
+                            pump();
+                        }
+                    });
+                    return;
+                }
+                t.speed = "";
+                if (t.control == control) t.control = null;
+                Task.save(DownloadService.this);
+                finished(t, message);
+            }
+        }.start();
     }
 
     @Override
@@ -138,13 +276,13 @@ public class DownloadService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        live = this;
+        waking = false;
         if (intent == null) {                       // Android started the process again after ending it
             for (Task t : Task.snapshot(this)) if (t.interrupted) start(this, t);
-            return idle(startId);
-        }
-        String action = intent.getAction();
-        final Task t = Task.find(this, intent.getLongExtra("id", 0));
-        if (action != null) {                       // a button in a notification
+        } else if (intent.getAction() != null) {    // a button in a notification
+            String action = intent.getAction();
+            Task t = Task.find(this, intent.getLongExtra("id", 0));
             if (t == null) {
                 ((NotificationManager) getSystemService(NOTIFICATION_SERVICE))
                         .cancel((int) (intent.getLongExtra("id", 0) % 1000000) + 10);
@@ -154,58 +292,16 @@ public class DownloadService extends Service {
             } else if (action.equals("resume")) {
                 if (t.state != Task.DONE) start(this, t);
             } else if (action.equals("cancel")) {
-                t.cancelled = true;
-                if (t.control != null) t.control.stop = true;
-                else delete(work(this, t));
-                Task.remove(this, t);
-                Task.save(this);
-                forget(this, t);
+                cancel(this, t);
             }
-            return idle(startId);
         }
-        if (t == null || t.control == null) return idle(startId);
-        if (active++ == 0) {
-            lock = ((PowerManager) getSystemService(POWER_SERVICE))
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alnoor:download");
-            lock.acquire(6 * 60 * 60 * 1000L);
-            // Keeps Wi-Fi from dozing off while the screen is dark.
-            wifiLock = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE))
-                    .createWifiLock(3 /* full, high performance */, "alnoor:download");
-            wifiLock.acquire();
-            main.postDelayed(tick, 1000);
-        }
-        note(t);
-        final Task.Control control = t.control;
-        new Thread() {
-            @Override
-            public void run() {
-                Ui.stepBack();
-                String message = work(t, control);
-                if (t.cancelled) {
-                    Engine.killHelpers(DownloadService.work(DownloadService.this, t));
-                    delete(DownloadService.work(DownloadService.this, t));
-                    message = null;
-                }
-                t.speed = "";
-                if (t.control == control) t.control = null;
-                Task.save(DownloadService.this);
-                finished(t, message);
-            }
-        }.start();
-        return START_STICKY;
-    }
-
-    /** Nothing new to run: leave, unless a download is still going. */
-    private int idle(int startId) {
-        if (active > 0) return START_STICKY;
-        for (Task t : Task.snapshot(this)) if (t.control != null) return START_STICKY;     // about to begin
-        stopForeground(true);
-        stopSelf(startId);
-        return START_NOT_STICKY;
+        pump();
+        return live == this ? START_STICKY : START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        if (live == this) live = null;
         main.removeCallbacks(tick);
         release(lock, wifiLock);
         super.onDestroy();
@@ -218,27 +314,21 @@ public class DownloadService extends Service {
 
     private static final int ATTEMPTS = 3;
 
-    /** Waits for a slot, downloads, and tries again by itself after passing trouble. */
+    private static final String AGAIN_LATER = new String("again later");
+
+    /** Downloads, and tries again by itself after passing trouble. */
     private String work(Task t, Task.Control control) {
         int failures = 0;
-        boolean turn = false;
         try {
-            while (true) {
-                if (!turn) turn = waitTurn(t, control);
-                if (!turn) break;
+            while (!control.stop) {
                 watchWifi(t, control);
                 try {
                     if (perform(t, control)) return "Saved: " + t.title;
                     if (!control.wifi || t.cancelled || t.userPaused) break;
-                    // Wi-Fi went away: give the slot back and wait for it.
-                    release();
-                    turn = false;
                     control.wifi = control.stop = false;
                     if (t.userPaused) break;            // paused by hand in the same moment
                     t.state = Task.QUEUED;
-                    synchronized (line) {
-                        line.add(0, control);
-                    }
+                    return AGAIN_LATER;
                 } catch (Exception e) {
                     if (control.stop) break;
                     String why = e.getMessage() == null ? "Download failed" : e.getMessage();
@@ -253,23 +343,13 @@ public class DownloadService extends Service {
                                 : "Waiting for network...";
                         Thread.sleep(300);
                     }
-                    if (control.stop) break;
                 }
             }
             t.state = Task.PAUSED;
         } catch (InterruptedException e) {
             t.state = Task.PAUSED;
-        } finally {
-            if (turn) release();
         }
         return null;
-    }
-
-    private void release() {
-        synchronized (line) {
-            busy--;
-            line.notifyAll();
-        }
     }
 
     /** Network trouble is worth another try; a refused or unsupported address is not. */
@@ -307,24 +387,17 @@ public class DownloadService extends Service {
     private void finished(final Task t, final String message) {
         main.post(new Runnable() {
             public void run() {
+                running.remove(t);
                 if (t.cancelled || Task.find(DownloadService.this, t.id) == null) forget(DownloadService.this, t);
                 else if (t.control == null) note(t);        // completed, failed or paused
-                if (--active <= 0) {
-                    active = 0;
-                    main.removeCallbacks(tick);
-                    release(lock, wifiLock);
-                    stopForeground(true);
-                    stopSelf();
-                }
                 if (t.again && !t.cancelled && t.state != Task.DONE) {
                     try {
                         start(DownloadService.this, t);
                     } catch (IllegalStateException e) {
-                        t.control = null;       // app is in the background: stays paused
-                        t.state = Task.PAUSED;
-                        note(t);
+                        note(t);                // app is in the background: stays paused
                     }
                 }
+                if (live == DownloadService.this) pump();
             }
         });
     }
@@ -474,8 +547,14 @@ public class DownloadService extends Service {
     }
 
     private Notification summary() {
-        return builder(false).setContentTitle("Alnoor Downloader").setContentText("Downloading...")
-                .setOngoing(true).build();
+        int waiting;
+        synchronized (queue) {
+            waiting = queue.size();
+        }
+        String text = waiting == 0 ? "Downloading..."
+                : running.size() + " downloading \u2022 " + waiting + " waiting";
+        return builder(false).setContentTitle("Alnoor Downloader").setContentText(text)
+                .setOngoing(true).setOnlyAlertOnce(true).build();
     }
 
     private void button(Notification.Builder b, Task t, String label, String action, int slot) {

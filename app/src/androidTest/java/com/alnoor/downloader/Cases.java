@@ -19,6 +19,8 @@ final class Cases {
             UiCases.theme(h, name, run);
         } else if (name.equals("keeps")) {
             UiCases.keeps(h, run);
+        } else if (name.equals("bulk")) {
+            Bulk.run(h);
         } else if (name.equals("speed")) {
             Speed.run(h);
         } else if (name.equals("ui")) {
@@ -295,10 +297,11 @@ final class Cases {
                 }
             };
             h.press(link, false, null, "720p");
-            SystemClock.sleep(300);
+            SystemClock.sleep(1000);           // the list is written shortly after a change
             String stored = Task.prefs(h.getTargetContext()).getString("tasks", "");
             h.check(!stored.contains("s3cret"), "cookie saved in the clear");
             h.saved(h.await(link, 240), name + ".bin");
+            SystemClock.sleep(1000);
             stored = Task.prefs(h.getTargetContext()).getString("tasks", "");
             h.check(!stored.contains("s3cret"), "cookie saved in the clear after finishing");
             h.check(!new java.io.File(DownloadService.work(h.getTargetContext(), h.task(link)), "cookies.txt")
