@@ -335,6 +335,7 @@ public class DownloadService extends Service {
                     if (!passing(why) || (Ui.online(this) && ++failures >= ATTEMPTS)) {
                         t.state = Task.FAILED;
                         t.error = why;
+                        if (why.contains("not a bot")) holdYouTube();
                         return "Failed: " + t.title;
                     }
                     long until = System.currentTimeMillis() + 2000L * failures + 1000;
@@ -350,6 +351,22 @@ public class DownloadService extends Service {
             t.state = Task.PAUSED;
         }
         return null;
+    }
+
+    /**
+     * YouTube is refusing requests for now: asking for the rest of a playlist one after another would
+     * only fail them all and keep the block up, so they wait, paused, until the user resumes them.
+     */
+    private static void holdYouTube() {
+        synchronized (queue) {
+            for (Task t : queue) {
+                Task.Control control = t.control;
+                if (control != null && (t.url.contains("youtube.com/") || t.url.contains("youtu.be/"))) {
+                    t.userPaused = true;
+                    control.stop = true;            // the next look at the queue takes it out
+                }
+            }
+        }
     }
 
     /** Network trouble is worth another try; a refused or unsupported address is not. */

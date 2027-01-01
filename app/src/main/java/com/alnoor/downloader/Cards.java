@@ -34,7 +34,7 @@ final class Cards {
     /** What went wrong, in words a person can act on. The raw text stays under "Details". */
     static String friendly(String error) {
         String e = error.toLowerCase(Locale.US);
-        if (e.contains("not a bot")) return "YouTube asked to confirm you are not a bot. Try again later.";
+        if (e.contains("not a bot")) return "YouTube has stopped requests for now (bot check). Waiting YouTube downloads are paused. Try again after a few hours.";
         if (e.contains("403") || e.contains("forbidden")) return "This website does not allow downloading this file.";
         if (e.contains("404") || e.contains("no longer on the server")) return "The file is no longer on the server.";
         if (e.contains("storage") || e.contains("no space")) return "Not enough storage space on your phone.";
