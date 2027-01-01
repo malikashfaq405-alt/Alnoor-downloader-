@@ -104,26 +104,37 @@ final class Task {
     }
 
     private static boolean saving;
+    private static android.os.Handler writer;
 
-    /** Writes the list once, shortly, however many times this is asked in a row. */
-    static synchronized void saveSoon(Context c) {
+    /**
+     * Writes the list shortly, in the background, once however many times this is asked in a row:
+     * with hundreds of downloads a write per change would hold up the screen.
+     */
+    static synchronized void save(Context c) {
         if (saving) return;
         saving = true;
+        if (writer == null) {
+            android.os.HandlerThread thread = new android.os.HandlerThread("alnoor-save");
+            thread.start();
+            writer = new android.os.Handler(thread.getLooper());
+        }
         final Context app = c.getApplicationContext();
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+        writer.postDelayed(new Runnable() {
             public void run() {
-                synchronized (Task.class) {
-                    saving = false;
-                    save(app);
-                }
+                write(app);
             }
-        }, 200);
+        }, 300);
     }
 
-    static synchronized void save(Context c) {
+    private static void write(Context c) {
+        List<Task> now;
+        synchronized (Task.class) {
+            saving = false;
+            now = snapshot(c);
+        }
         JSONArray a = new JSONArray();
         try {
-            for (Task t : all(c)) {
+            for (Task t : now) {
                 if (t.state == DONE) t.cookie = "";
                 a.put(new JSONObject().put("id", t.id).put("url", t.url).put("title", t.title)
                         .put("image", t.image).put("quality", t.quality).put("uri", t.uri).put("mime", t.mime)

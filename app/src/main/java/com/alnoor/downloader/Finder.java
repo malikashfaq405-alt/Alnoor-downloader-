@@ -691,29 +691,27 @@ final class Finder {
             @Override
             public void run() {
                 Ui.stepBack();
-                final LinkedHashMap<String, YouTube.Video> all = new LinkedHashMap<String, YouTube.Video>();
-                String problem = null;
+                List<YouTube.Video> plain = new ArrayList<YouTube.Video>();
+                for (YouTube.Video v : picked) if (!v.playlist) plain.add(v);
+                if (!plain.isEmpty()) take(plain, null);
                 for (YouTube.Video v : picked) {
-                    if (!v.playlist) {
-                        all.put(v.id, v);
-                        continue;
-                    }
+                    if (!v.playlist) continue;
                     try {
-                        for (YouTube.Video in : slowList(app, link(v), MOST).videos) all.put(in.id, in);
+                        List<YouTube.Video> inside = slowList(app, link(v), MOST).videos;
+                        take(inside, inside.isEmpty() ? "This playlist has no videos to download" : null);
                     } catch (Exception e) {
-                        problem = "Could not read the playlist. " + YtDl.reason(e);
+                        take(new ArrayList<YouTube.Video>(), "Could not read the playlist. " + YtDl.reason(e));
                     }
                 }
-                final String error = problem;
+            }
+
+            private void take(final List<YouTube.Video> videos, final String error) {
                 handler.post(new Runnable() {
                     public void run() {
                         if (a.isFinishing() || a.isDestroyed()) return;
                         if (error != null) a.toast(error);
-                        if (all.isEmpty()) {
-                            if (error == null) a.toast("This playlist has no videos to download");
-                            return;
-                        }
-                        a.enqueue(new ArrayList<YouTube.Video>(all.values()), audio, height, bitrate, label);
+                        if (videos.isEmpty()) return;
+                        a.enqueue(videos, audio, height, bitrate, label);
                         a.drawNav();
                     }
                 });
