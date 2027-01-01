@@ -38,6 +38,7 @@ else:
     run('adb', 'logcat', '-c')
     if case('ui', name)['result'] != 'PASS':
         failed.append('ui on ' + name)
+    print(run('adb', 'logcat', '-d', '-s', 'AlnoorTiming'))
     for line in run('adb', 'logcat', '-d', '-s', 'AlnoorShot').splitlines():
         if 'AlnoorShot: ' in line:
             print('AlnoorShot: %s_%s' % (name, line.split('AlnoorShot: ')[1]))
