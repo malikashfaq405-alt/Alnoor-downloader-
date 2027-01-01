@@ -79,7 +79,7 @@ public class DownloadService extends Service {
             line.add(t.control);                // on the main thread, so the order is kept
             line.notifyAll();
         }
-        Task.save(c);
+        Task.saveSoon(c);
         c.startService(new Intent(c, DownloadService.class).putExtra("id", t.id));
     }
 
@@ -179,6 +179,7 @@ public class DownloadService extends Service {
         new Thread() {
             @Override
             public void run() {
+                Ui.stepBack();
                 String message = work(t, control);
                 if (t.cancelled) {
                     Engine.killHelpers(DownloadService.work(DownloadService.this, t));

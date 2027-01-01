@@ -38,6 +38,7 @@ public class Harness extends Instrumentation {
             if (!"keeps".equals(args.getString("case"))) {
                 new java.io.File(getTargetContext().getFilesDir(), "search.json").delete();
             }
+            if ("speed".equals(args.getString("case"))) Speed.prepare(getTargetContext());
             activity = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             SystemClock.sleep(1500);

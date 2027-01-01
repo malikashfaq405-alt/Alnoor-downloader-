@@ -60,6 +60,7 @@ final class YtDl {
         new Thread() {
             @Override
             public void run() {
+                Ui.stepBack();
                 try {
                     init(c);
                     try {

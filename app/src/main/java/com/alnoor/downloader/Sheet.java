@@ -115,6 +115,7 @@ final class Sheet {
         new Thread() {
             @Override
             public void run() {
+                Ui.stepBack();
                 JSONObject result = null;
                 String error = "";
                 try {
@@ -149,8 +150,8 @@ final class Sheet {
     }
 
     /** For several videos at once: one quality for all, sizes are not looked up. */
-    static void forMany(Activity a, int count, Choice then) {
-        Sheet s = new Sheet(a, count == 1 ? "1 video" : count + " videos", "", then);
+    static void forMany(Activity a, String what, Choice then) {
+        Sheet s = new Sheet(a, what, "", then);
         s.options(s.generic());
     }
 

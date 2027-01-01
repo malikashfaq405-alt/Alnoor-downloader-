@@ -6,6 +6,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadataRetriever;
@@ -17,6 +18,8 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.BaseAdapter;
+import android.widget.ListView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,9 +27,12 @@ import android.widget.TextView;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 
 /** Colours, small view builders and picture loading. GPL-3.0. */
 final class Ui {
@@ -64,11 +70,61 @@ final class Ui {
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(3, new ThreadFactory() {
+        public Thread newThread(final Runnable work) {
+            return new Thread() {
+                @Override
+                public void run() {
+                    stepBack();
+                    work.run();
+                }
+            };
+        }
+    });
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(80);
+
+    /** Called first by background work, so that it (and the programs it starts) gives way to the screen. */
+    static void stepBack() {
+        android.os.Process.setThreadPriority(5);
+    }
 
     static int dp(Context c, int value) {
         return (int) (value * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    /** A list that only builds the rows on screen, however long it is. */
+    static ListView list(Context c) {
+        ListView list = new ListView(c);
+        list.setDividerHeight(0);
+        list.setSelector(new ColorDrawable(0));
+        list.setCacheColorHint(0);
+        list.setItemsCanFocus(true);        // the buttons inside the rows are pressed, not the row
+        list.setClipToPadding(false);
+        return list;
+    }
+
+    abstract static class Rows<T> extends BaseAdapter {
+        List<T> items = new ArrayList<T>();
+
+        void show(List<T> now) {
+            items = new ArrayList<T>(now);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getCount() {
+            return items.size();
+        }
+
+        @Override
+        public Object getItem(int i) {
+            return items.get(i);
+        }
+
+        @Override
+        public long getItemId(int i) {
+            return i;
+        }
     }
 
     static LinearLayout column(Context c) {
@@ -212,6 +268,7 @@ final class Ui {
         into.setBackground(shape(c, THUMB, 8, 0));
         into.setClipToOutline(true);
         into.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        into.setImageDrawable(null);        // a row that is used again still has its old picture
         if (source == null || source.length() == 0) return;
         Bitmap ready = CACHE.get(source);
         if (ready != null) {
